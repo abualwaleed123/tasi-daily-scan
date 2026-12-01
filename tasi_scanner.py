@@ -413,6 +413,7 @@ def send_telegram(text):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="ماسح تداول اليومي")
     ap.add_argument("--universe", default="universe.csv", help="ملف الرموز (ticker,company)")
+    ap.add_argument("--names-ar", default="names_ar.csv", help="ملف الأسماء العربية (ticker,name_ar)")
     ap.add_argument("--positions", default="positions.csv", help="صفقاتك المفتوحة")
     ap.add_argument("--out", default="reports", help="مجلد التقارير")
     ap.add_argument("--csv-dir", default=None, help="استخدم ملفات CSV بدل Yahoo")
@@ -439,6 +440,9 @@ def main(argv=None):
     uni = load_universe(cfg.universe)
     tickers = uni["ticker"].tolist()
     names = dict(zip(uni.ticker, uni.company))
+    if Path(cfg.names_ar).exists():  # الاسم العربي إن وُجد وإلا الإنجليزي
+        ar = pd.read_csv(cfg.names_ar, dtype=str).dropna()
+        names.update(dict(zip(ar.ticker.str.strip(), ar.name_ar.str.strip())))
 
     pos = pd.DataFrame()
     if Path(cfg.positions).exists():
