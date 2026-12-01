@@ -1,0 +1,516 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+ماسح تداول اليومي (مستقل عن Claude)
+------------------------------------
+يمسح سوق تداول بعد الإغلاق ويخرج:
+  1) إشارات الاختراق المؤكدة (الدخول غدًا) مع الوقف والكمية
+  2) أسهم قريبة من الاختراق (أوامر شرطية جاهزة)
+  3) متابعة صفقاتك المفتوحة (positions.csv) وإشارات الخروج
+  4) حالة السوق (TASI مقابل SMA50) وحدود المخاطرة
+
+القواعد = نفس الاستراتيجية التي اختبرناها:
+  إشارة: إغلاق > أعلى 20 يوم سابقة  +  حجم > 1.5 × متوسط 20  +  إغلاق > SMA50  +  سيولة > 1 مليون/يوم
+  وقف  : الأدنى بين (أدنى 10 أيام) و (الإغلاق − 1.5 × ATR14)
+  حجم  : أقل من (1000 ريال ÷ المخاطرة للسهم) و (17000 ÷ السعر)، ونصفه إن كان الأسبوعي هابطًا
+  خروج : إغلاق يومي تحت SMA20 أو ضرب الوقف أو مرور 40 شمعة
+
+هذا أداة تحليل وليست توصية استثمارية.
+"""
+import argparse
+import datetime as dt
+import html
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+DISCLAIMER = "هذا ليس توصية استثمارية"
+
+
+# ----------------------------------------------------------------------------
+# أدوات مساعدة
+# ----------------------------------------------------------------------------
+def tick_size(p):
+    """خطوة السعر في تداول."""
+    if p < 25:
+        return 0.01
+    if p < 50:
+        return 0.02
+    if p < 100:
+        return 0.05
+    if p < 250:
+        return 0.1
+    if p < 500:
+        return 0.2
+    return 0.5
+
+
+def round_up(p):
+    t = tick_size(p)
+    return round(math.ceil(p / t - 1e-9) * t, 2)
+
+
+def round_down(p):
+    t = tick_size(p)
+    return round(math.floor(p / t + 1e-9) * t, 2)
+
+
+def fmt(x, d=2):
+    if x is None or (isinstance(x, float) and np.isnan(x)):
+        return "-"
+    return f"{x:,.{d}f}"
+
+
+# ----------------------------------------------------------------------------
+# تحميل البيانات
+# ----------------------------------------------------------------------------
+def load_universe(path):
+    df = pd.read_csv(path, dtype={"ticker": str})
+    df["ticker"] = df["ticker"].str.strip()
+    if "company" not in df.columns:
+        df["company"] = ""
+    return df[["ticker", "company"]].drop_duplicates("ticker")
+
+
+def _clean(df):
+    df = df.rename(columns=str.lower)
+    cols = ["open", "high", "low", "close", "volume"]
+    df = df[[c for c in cols if c in df.columns]].dropna()
+    df = df[(df.volume > 0) & (df.close > 0)]
+    df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+    return df.sort_index()
+
+
+def fetch_yahoo(tickers, period="2y", chunk=60):
+    """تحميل من Yahoo Finance (الرمز + .SR). يحتاج: pip install yfinance"""
+    import yfinance as yf
+
+    out = {}
+    for i in range(0, len(tickers), chunk):
+        part = tickers[i:i + chunk]
+        yt = [t if t.startswith("^") else f"{t}.SR" for t in part]
+        raw = None
+        for attempt in range(3):
+            try:
+                raw = yf.download(yt, period=period, interval="1d", group_by="ticker",
+                                  auto_adjust=False, threads=True, progress=False)
+                if raw is not None and len(raw) > 0:
+                    break
+            except Exception as e:  # noqa
+                print(f"  محاولة {attempt + 1} فشلت: {e}", file=sys.stderr)
+            time.sleep(3 * (attempt + 1))
+        if raw is None or len(raw) == 0:
+            continue
+        for t, y in zip(part, yt):
+            try:
+                d = raw[y] if isinstance(raw.columns, pd.MultiIndex) else raw
+                d = _clean(d)
+                if len(d) > 0:
+                    out[t] = d
+            except Exception:
+                pass
+        print(f"  تم تحميل {min(i + chunk, len(tickers))}/{len(tickers)}", file=sys.stderr)
+    return out
+
+
+def load_csv_dir(path, tickers):
+    """بديل: ملفات CSV (Date,Open,High,Low,Close,Volume) باسم الرمز، مثال 2010.csv"""
+    out = {}
+    for t in tickers:
+        f = Path(path) / f"{t}.csv"
+        if f.exists():
+            d = pd.read_csv(f, index_col=0, parse_dates=True)
+            d = _clean(d)
+            if len(d):
+                out[t] = d
+    return out
+
+
+# ----------------------------------------------------------------------------
+# المؤشرات
+# ----------------------------------------------------------------------------
+def prepare(df, cfg):
+    df = df.copy()
+    c = df["close"]
+    df["sma20"] = c.rolling(20).mean()
+    df["sma50"] = c.rolling(50).mean()
+    df["sma200"] = c.rolling(200).mean()
+    pc = c.shift(1)
+    tr = pd.concat([df.high - df.low, (df.high - pc).abs(), (df.low - pc).abs()], axis=1).max(axis=1)
+    df["atr"] = tr.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    df["hh20p"] = df.high.rolling(20).max().shift(1)
+    df["vavg20"] = df.volume.rolling(20).mean()
+    df["turn"] = (c * df.volume).rolling(20).mean()
+    df["low10"] = df.low.rolling(10).min()
+    df["setup"] = (
+        (c > df.hh20p)
+        & (df.volume > cfg.vol_mult * df.vavg20)
+        & (c > df.sma50)
+        & (df.turn > cfg.min_turnover)
+    )
+    return df
+
+
+def weekly_is_down(df):
+    """الأسبوعي هابط إذا كان إغلاق آخر أسبوع مكتمل <= SMA20 الأسبوعي. None إن لم تكفِ البيانات."""
+    w = df["close"].resample("W-THU").last().dropna()
+    if len(w) < 21:
+        return None
+    last_date = df.index[-1]
+    # الأسبوع الحالي غير مكتمل إن لم يكن آخر يوم خميس
+    idx = -1 if last_date.weekday() == 3 else -2
+    wsma = w.rolling(20).mean()
+    return bool(w.iloc[idx] <= wsma.iloc[idx])
+
+
+# ----------------------------------------------------------------------------
+# بناء الخطة
+# ----------------------------------------------------------------------------
+def size_position(entry, stop, cfg, half):
+    risk = entry - stop
+    if risk <= 0:
+        return 0, 0.0
+    q = int(math.floor(min(cfg.risk / risk, cfg.max_pos / entry)))
+    if half:
+        q //= 2
+    return q, round(q * risk, 0)
+
+
+def resistance_info(df, entry):
+    """أقرب مقاومة رئيسية: قمة 3 أشهر أو SMA200 إن كانت فوق الدخول."""
+    cands = []
+    h60 = df.high.iloc[-60:].max()
+    if h60 > entry * 1.003:
+        cands.append(("قمة 3 أشهر", h60))
+    s200 = df["sma200"].iloc[-1]
+    if not np.isnan(s200) and s200 > entry * 1.003:
+        cands.append(("SMA200", s200))
+    if not cands:
+        return "لا مقاومة قريبة", None
+    name, v = min(cands, key=lambda x: x[1])
+    return name, float(v)
+
+
+def analyze(sym, name, raw, cfg):
+    if len(raw) < 120:
+        return None
+    df = prepare(raw, cfg)
+    last, prev = df.iloc[-1], df.iloc[-2]
+    if np.isnan(last.sma50) or np.isnan(last.atr) or last.turn < cfg.min_turnover:
+        return None
+    half = weekly_is_down(df)
+    half_flag = True if half is None else half
+    close = float(last.close)
+    res = []
+
+    # ---- 1) إشارة اختراق مؤكدة اليوم أو أمس (ما زالت صالحة) ----
+    fresh = bool(last.setup)
+    carried = (not fresh) and bool(prev.setup) and close > float(prev.hh20p) \
+        and close <= float(prev.close) * 1.015
+    if fresh or carried:
+        cap = round_up(close * (1 + cfg.slip))
+        stop = round_down(min(float(last.low10), close - 1.5 * float(last.atr)))
+        if stop < cap:
+            qty, risk_sar = size_position(cap, stop, cfg, half_flag)
+            rname, rlevel = resistance_info(df, cap)
+            rr = None if rlevel is None else (rlevel - cap) / (cap - stop)
+            res.append(dict(
+                kind="signal", sym=sym, name=name,
+                status="جديدة اليوم" if fresh else "من أمس (قائمة)",
+                close=close, entry_cap=cap, stop=stop,
+                risk_pct=(cap - stop) / cap * 100, qty=qty, risk_sar=risk_sar,
+                size_note="نصف حجم (الأسبوعي هابط)" if half_flag else "حجم كامل",
+                rel_vol=float(last.volume / last.vavg20),
+                resistance=rname, resistance_lvl=rlevel, rr_to_res=rr,
+                sma20=float(last.sma20), exit_rule=f"إغلاق تحت SMA20 ({fmt(last.sma20)}) أو الوقف أو 40 يوم",
+                alert_up=round_up(close), alert_stop=stop,
+            ))
+
+    # ---- 2) قريب من الاختراق (لم تتحقق الإشارة اليوم) ----
+    elif close > last.sma50:
+        hh_next = float(df.high.iloc[-20:].max())  # أعلى 20 يوم سيُقارن بها إغلاق الغد
+        dist = (hh_next - close) / close * 100
+        if 0 <= dist <= cfg.near_pct:
+            trig = round_up(hh_next + tick_size(hh_next))
+            cap = round_up(trig * (1 + cfg.slip))
+            low10n = float(df.low.iloc[-10:].min())
+            stop = round_down(min(low10n, trig - 1.5 * float(last.atr)))
+            if stop < cap:
+                qty, risk_sar = size_position(cap, stop, cfg, half_flag)
+                res.append(dict(
+                    kind="near", sym=sym, name=name,
+                    close=close, trigger=trig, entry_cap=cap, stop=stop,
+                    dist_pct=dist, risk_pct=(cap - stop) / cap * 100,
+                    qty=qty, risk_sar=risk_sar,
+                    size_note="نصف حجم" if half_flag else "حجم كامل",
+                    need_vol=int(cfg.vol_mult * float(last.vavg20)),
+                    rel_vol=float(last.volume / last.vavg20),
+                ))
+    return res
+
+
+# ----------------------------------------------------------------------------
+# الصفقات المفتوحة
+# ----------------------------------------------------------------------------
+def check_positions(pos, data, cfg):
+    rows = []
+    for _, p in pos.iterrows():
+        sym = str(p["symbol"]).strip()
+        if sym not in data:
+            rows.append(dict(sym=sym, action="لا بيانات", note="تحقق من الرمز"))
+            continue
+        df = prepare(data[sym], cfg)
+        last = df.iloc[-1]
+        entry, stop, qty = float(p["entry"]), float(p["stop"]), int(p["qty"])
+        close = float(last.close)
+        risk = entry - stop
+        r_mult = (close - entry) / risk if risk > 0 else np.nan
+        pnl = (close - entry) * qty
+        held = None
+        low_since = None
+        if "entry_date" in p and pd.notna(p["entry_date"]):
+            ed = pd.to_datetime(p["entry_date"])
+            sub = df[df.index >= ed]
+            held = len(sub)
+            low_since = float(sub.low.min()) if len(sub) else None
+        if close <= stop or (low_since is not None and low_since <= stop):
+            action = "🔴 الوقف ضُرب — اخرج"
+        elif close < float(last.sma20):
+            action = "🟠 إغلاق تحت SMA20 — بع عند افتتاح الغد"
+        elif held is not None and held >= cfg.max_bars:
+            action = "🟠 مرت 40 شمعة — اخرج"
+        else:
+            action = "🟢 استمر"
+        rows.append(dict(sym=sym, entry=entry, stop=stop, qty=qty, close=close,
+                         sma20=float(last.sma20), r=r_mult, pnl=pnl, held=held,
+                         open_risk=max(0.0, (entry - stop) * qty), action=action))
+    return rows
+
+
+# ----------------------------------------------------------------------------
+# التقرير
+# ----------------------------------------------------------------------------
+def market_state(idx_df):
+    if idx_df is None or len(idx_df) < 55:
+        return None
+    c = idx_df["close"]
+    s50 = c.rolling(50).mean().iloc[-1]
+    return dict(close=float(c.iloc[-1]), sma50=float(s50), above=bool(c.iloc[-1] > s50),
+                date=idx_df.index[-1].date())
+
+
+def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
+    L = []
+    L.append(f"📊 مسح تداول — {date}")
+    if mkt:
+        arrow = "فوق" if mkt["above"] else "تحت"
+        L.append(f"المؤشر العام {fmt(mkt['close'], 0)} {arrow} SMA50 ({fmt(mkt['sma50'], 0)})"
+                 + ("" if mkt["above"] else "  ⚠️ السوق ضعيف: الأفضل تقليل الحجم أو الانتظار"))
+    else:
+        L.append("حالة المؤشر العام: غير متاحة")
+    L.append(f"الحدود: صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} | مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال")
+    L.append("")
+    if pos_rows:
+        L.append("— صفقاتك المفتوحة —")
+        for r in pos_rows:
+            if "close" in r:
+                L.append(f"{r['sym']}: إغلاق {fmt(r['close'])} | {fmt(r['r'], 1)}R | {fmt(r['pnl'], 0)} ريال | {r['action']}")
+            else:
+                L.append(f"{r['sym']}: {r['action']}")
+        L.append("")
+    L.append("— إشارات اختراق مؤكدة —")
+    if not signals:
+        L.append("لا يوجد اليوم.")
+    for s in signals:
+        L.append(f"{s['sym']} {s['name']} [{s['status']}] إغلاق {fmt(s['close'])} | دخول غدًا بسعر أقصى {fmt(s['entry_cap'])} "
+                 f"| وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) | {s['qty']} سهم ({s['size_note']}) مخاطرة {fmt(s['risk_sar'], 0)} "
+                 f"| حجم×{fmt(s['rel_vol'], 1)} | مقاومة {s['resistance']} {fmt(s['resistance_lvl'])}")
+    L.append("")
+    L.append("— قريبة من الاختراق (أوامر شرطية) —")
+    if not near:
+        L.append("لا يوجد.")
+    for s in near:
+        L.append(f"{s['sym']} {s['name']}: إغلاق {fmt(s['close'])} | تفعيل فوق {fmt(s['trigger'])} (سعر أقصى {fmt(s['entry_cap'])}) "
+                 f"| وقف {fmt(s['stop'])} | {s['qty']} سهم | يلزم حجم > {s['need_vol']:,}")
+    L.append("")
+    L.append("تذكير: لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف.")
+    L.append(DISCLAIMER)
+    return "\n".join(L)
+
+
+def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
+    e = html.escape
+
+    def table(head, rows):
+        if not rows:
+            return "<p class='muted'>لا يوجد.</p>"
+        h = "".join(f"<th>{e(x)}</th>" for x in head)
+        b = "".join("<tr>" + "".join(f"<td>{e(str(c))}</td>" for c in r) + "</tr>" for r in rows)
+        return f"<table><tr>{h}</tr>{b}</table>"
+
+    if mkt:
+        cls = "ok" if mkt["above"] else "bad"
+        mtxt = (f"المؤشر العام {fmt(mkt['close'], 0)} — {'فوق' if mkt['above'] else 'تحت'} SMA50 ({fmt(mkt['sma50'], 0)})"
+                + ("" if mkt["above"] else " — السوق ضعيف: قلّل الحجم أو انتظر"))
+    else:
+        cls, mtxt = "muted", "حالة المؤشر العام غير متاحة"
+
+    sig_rows = [[s["sym"], s["name"], s["status"], fmt(s["close"]), fmt(s["entry_cap"]), fmt(s["stop"]),
+                 f"{fmt(s['risk_pct'], 1)}%", s["qty"], fmt(s["risk_sar"], 0), s["size_note"],
+                 fmt(s["rel_vol"], 1), f"{s['resistance']} {fmt(s['resistance_lvl'])}",
+                 "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1)] for s in signals]
+    near_rows = [[s["sym"], s["name"], fmt(s["close"]), f"{fmt(s['dist_pct'], 1)}%", fmt(s["trigger"]),
+                  fmt(s["entry_cap"]), fmt(s["stop"]), s["qty"], fmt(s["risk_sar"], 0), f"{s['need_vol']:,}"]
+                 for s in near]
+    pos_tbl = [[r["sym"], fmt(r.get("entry")), fmt(r.get("stop")), r.get("qty", ""), fmt(r.get("close")),
+                fmt(r.get("sma20")), fmt(r.get("r"), 1), fmt(r.get("pnl"), 0), r["action"]] for r in pos_rows]
+
+    return f"""<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
+<title>مسح تداول {date}</title>
+<style>
+body{{font-family:Tahoma,Arial,sans-serif;margin:24px;background:#fafafa;color:#222}}
+h1{{font-size:22px}} h2{{font-size:17px;margin-top:28px}}
+table{{border-collapse:collapse;width:100%;background:#fff;font-size:13px}}
+th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:#f0f0f0}}
+.banner{{padding:10px 14px;border-radius:6px;margin:10px 0}}
+.ok{{background:#e6f4ea}} .bad{{background:#fdecea}} .muted{{color:#888}}
+.foot{{margin-top:30px;color:#666;font-size:12px}}
+</style></head><body>
+<h1>📊 مسح تداول — {date}</h1>
+<div class="banner {cls}">{e(mtxt)}</div>
+<div class="banner muted">الحدود: صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} — مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال</div>
+<h2>صفقاتك المفتوحة</h2>
+{table(["الرمز","الدخول","الوقف","الكمية","الإغلاق","SMA20","R","الربح/الخسارة","الإجراء"], pos_tbl)}
+<h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>
+{table(["الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة"], sig_rows)}
+<h2>قريبة من الاختراق (أوامر شرطية)</h2>
+{table(["الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد"], near_rows)}
+<p class="foot">الدخول: لا تشترِ إن افتتح السهم فوق السعر الأقصى. الخروج: إغلاق يومي تحت SMA20 أو ضرب الوقف أو مرور 40 شمعة.<br>{DISCLAIMER}</p>
+</body></html>"""
+
+
+def send_telegram(text):
+    tok, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    if not tok or not chat:
+        return
+    try:
+        import requests
+        requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
+                      data={"chat_id": chat, "text": text[:4000]}, timeout=20)
+        print("تم الإرسال إلى تيليجرام")
+    except Exception as ex:  # noqa
+        print(f"تعذر الإرسال لتيليجرام: {ex}", file=sys.stderr)
+
+
+# ----------------------------------------------------------------------------
+# التشغيل
+# ----------------------------------------------------------------------------
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="ماسح تداول اليومي")
+    ap.add_argument("--universe", default="universe.csv", help="ملف الرموز (ticker,company)")
+    ap.add_argument("--positions", default="positions.csv", help="صفقاتك المفتوحة")
+    ap.add_argument("--out", default="reports", help="مجلد التقارير")
+    ap.add_argument("--csv-dir", default=None, help="استخدم ملفات CSV بدل Yahoo")
+    ap.add_argument("--risk", type=float, default=1000, help="أقصى خسارة للصفقة (ر.س)")
+    ap.add_argument("--max-pos", type=float, default=17000, help="أقصى حجم مركز (ر.س)")
+    ap.add_argument("--max-open", type=int, default=2)
+    ap.add_argument("--max-open-risk", type=float, default=1500)
+    ap.add_argument("--vol-mult", type=float, default=1.5)
+    ap.add_argument("--min-turnover", type=float, default=1_000_000)
+    ap.add_argument("--near-pct", type=float, default=2.5, help="المسافة القصوى للاختراق %%")
+    ap.add_argument("--slip", type=float, default=0.01, help="هامش السعر الأقصى فوق الإغلاق")
+    ap.add_argument("--max-bars", type=int, default=40)
+    ap.add_argument("--top", type=int, default=10, help="أقصى عدد في كل قائمة")
+    ap.add_argument("--public", action="store_true",
+                    help="للنشر العام: لا تُحفظ صفقاتك المفتوحة في ملفات التقرير (تبقى في رسالة تيليجرام)")
+    ap.add_argument("--open", action="store_true", help="افتح التقرير في المتصفح")
+    cfg = ap.parse_args(argv)
+
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+    uni = load_universe(cfg.universe)
+    tickers = uni["ticker"].tolist()
+    names = dict(zip(uni.ticker, uni.company))
+
+    pos = pd.DataFrame()
+    if Path(cfg.positions).exists():
+        pos = pd.read_csv(Path(cfg.positions), dtype={"symbol": str}, comment="#")
+        pos = pos.dropna(subset=["symbol"]) if len(pos) else pos
+    pos_syms = [str(s).strip() for s in pos["symbol"]] if len(pos) else []
+
+    need = list(dict.fromkeys(tickers + pos_syms + ["^TASI"]))
+    print(f"تحميل البيانات لـ {len(need)} رمز ...", file=sys.stderr)
+    if cfg.csv_dir:
+        data = load_csv_dir(cfg.csv_dir, tickers + pos_syms)
+        idx = load_csv_dir(cfg.csv_dir, ["TASI"]).get("TASI")
+    else:
+        data = fetch_yahoo(need)
+        idx = data.pop("^TASI", None)
+    if not data:
+        print("لم يتم تحميل أي بيانات. تحقق من الإنترنت أو من تثبيت yfinance.", file=sys.stderr)
+        return 1
+
+    last_dates = pd.Series({k: v.index[-1] for k, v in data.items()})
+    date = last_dates.max().date()
+    print(f"آخر تاريخ بيانات: {date}", file=sys.stderr)
+    # تجاهل الأسهم المتوقفة (آخر بيانات أقدم من أسبوع)
+    data = {k: v for k, v in data.items() if (last_dates.max() - v.index[-1]).days <= 7}
+
+    mkt = market_state(idx)
+
+    pos_rows = check_positions(pos, data, cfg) if len(pos) else []
+    active = [r for r in pos_rows if "close" in r and r["action"].startswith("🟢")]
+    open_risk = sum(r["open_risk"] for r in active)
+    n_open = len(active)
+    slots = cfg.max_open - n_open
+    risk_left = max(0.0, cfg.max_open_risk - open_risk)
+
+    signals, near = [], []
+    for sym in tickers:
+        if sym not in data or sym in pos_syms:
+            continue
+        out = analyze(sym, names.get(sym, ""), data[sym], cfg)
+        if not out:
+            continue
+        for o in out:
+            (signals if o["kind"] == "signal" else near).append(o)
+
+    signals.sort(key=lambda s: (s["status"] != "جديدة اليوم", -s["rel_vol"]))
+    near.sort(key=lambda s: s["dist_pct"])
+    signals, near = signals[:cfg.top], near[:cfg.top]
+
+    text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left)
+    page = build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left)
+
+    if cfg.public:
+        saved_text = build_text(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk)
+        saved_page = build_html(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk)
+    else:
+        saved_text, saved_page = text, page
+    out_dir = Path(cfg.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{date}.txt").write_text(saved_text, encoding="utf-8")
+    (out_dir / f"{date}.html").write_text(saved_page, encoding="utf-8")
+    (out_dir / "index.html").write_text(saved_page, encoding="utf-8")
+    rows = [dict(s, list="signal") for s in signals] + [dict(s, list="near") for s in near]
+    if rows:
+        pd.DataFrame(rows).to_csv(out_dir / f"{date}.csv", index=False, encoding="utf-8-sig")
+
+    print(text)
+    send_telegram(text)
+    if cfg.open:
+        import webbrowser
+        webbrowser.open((out_dir / f"{date}.html").resolve().as_uri())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
