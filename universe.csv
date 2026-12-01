@@ -4,7 +4,6 @@ ticker,company,close,value_traded_sar,market
 2222,Saudi Arabian Oil Co.,26.38,138664069.42,TADAWUL
 8313,Rasan Information Technology Co.,129.9,135990491.4,TADAWUL
 1180,Saudi National Bank,36.6,93607025.4,TADAWUL
-9557,Edarat Communication and Information Technology Co.,225,71858475,TADAWUL
 1150,Alinma Bank,21.33,70256050.11,TADAWUL
 2382,Ades Holding Company,8.16,57356958.24,TADAWUL
 4190,Jarir Marketing Co.,15.45,53265512.699999996,TADAWUL
@@ -39,7 +38,6 @@ ticker,company,close,value_traded_sar,market
 2020,SABIC Agri-Nutrients Co.,111.7,16460893.9,TADAWUL
 2380,Rabigh Refining & Petrochemical Co. Class A,13.92,16241452.32,TADAWUL
 4003,United Electronics Co.,62.2,15753953.8,TADAWUL
-9540,National Environmental Recycling Co.,7.45,15367934.5,TADAWUL
 4200,Aldrees Petroleum & Transport Services Co.,106.8,14229604.799999999,TADAWUL
 1020,Bank Aljazira,10.7,14113834.999999998,TADAWUL
 1111,Saudi Tadawul Group Holding Company,107.3,13492760.4,TADAWUL
@@ -104,7 +102,6 @@ ticker,company,close,value_traded_sar,market
 4261,Theeb Rent a Car Company,17.34,4584331.86,TADAWUL
 2240,Advanced Building Industries Co.,20.6,4410810.2,TADAWUL
 6018,Sport Clubs Co.,8.7,4337506.8,TADAWUL
-9614,Purity For Information Technology Co.,16.8,4318305.600000001,TADAWUL
 4015,Jamjoom Pharmaceuticals Factory Co.,112.7,4137893.2,TADAWUL
 2081,Alkhorayef Water & Power Technologies,77.5,4023412.5,TADAWUL
 4147,Consolidated Grunenfelder Saady Holding Co.,6.86,4007248.4200000004,TADAWUL
@@ -127,7 +124,6 @@ ticker,company,close,value_traded_sar,market
 4084,Derayah Financial Company,18.91,3377193.63,TADAWUL
 8050,SALAMA Cooperative Insurance Co.,6.04,3372754.12,TADAWUL
 3030,Saudi Cement Co.,23.87,3353138.25,TADAWUL
-9514,Mohammed Hassan Al Naqool Sons Co. Ltd,63.15,3339624.6,TADAWUL
 7030,Mobile Telecommunications Company Saudi Arabia,8.57,3293716.67,TADAWUL
 2030,Saudi Arabia Refineries Co.,45.98,3291662.2199999997,TADAWUL
 4145,Obeikan Glass Co,25,3130800,TADAWUL
@@ -181,7 +177,6 @@ ticker,company,close,value_traded_sar,market
 2360,Saudi Vitrified Clay Pipes Co.,40.96,1657692.1600000001,TADAWUL
 4220,"Emaar, The Economic City",6.9,1608804,TADAWUL
 4160,THIMAR Development Holding Co.,25.16,1602616.52,TADAWUL
-9559,Balady Poultry Trading Co.,118.9,1501112.5,TADAWUL
 8180,Al Sagr Cooperative Insurance Co.,8.52,1491528.24,TADAWUL
 4140,Saudi Industrial Export Co.,1.79,1444429.76,TADAWUL
 4017,Dr. Soliman Abdul Kader Fakeeh Hospital Co.,29.42,1438843.9400000002,TADAWUL
@@ -210,7 +205,6 @@ ticker,company,close,value_traded_sar,market
 6013,Development Works Food Co.,62.35,934751.2000000001,TADAWUL
 6070,Al-Jouf Agriculture Development Co.,33.3,927205.2,TADAWUL
 4265,Cherry Trading Co.,19.15,918931.8999999999,TADAWUL
-9517,MOBI Industry Company,12.52,907261.7999999999,TADAWUL
 4082,Morabaha Marina Financing Company,7.5,901612.5,TADAWUL
 4011,Lazurde Company for Jewelry,8.19,901276.74,TADAWUL
 2287,Arabian Company for Agricultural and Industrial Investment,18.2,891017.4,TADAWUL
@@ -219,8 +213,6 @@ ticker,company,close,value_traded_sar,market
 4021,Canadian Medical Center Co.,4.2,888480.6000000001,TADAWUL
 2286,Fourth Milling Company,3.87,871423.38,TADAWUL
 3002,Najran Cement Co.,4.99,846259.0900000001,TADAWUL
-9612,SAMA Healthy Water Factory company,2.53,843066.84,TADAWUL
-9591,View United Real Estate Development Company,2.1,839416.2000000001,TADAWUL
 4165,Al Majed for Oud Company,122.5,833612.5,TADAWUL
 6019,Al Masar Al Shamil Education Co.,20.7,807879.6,TADAWUL
 3080,Eastern Province Cement Co.,23.41,803243.92,TADAWUL
@@ -232,22 +224,17 @@ ticker,company,close,value_traded_sar,market
 6020,Al Gassim Investment Holding Co.,10.4,719201.6,TADAWUL
 1301,United Wire Factories Co.,16.08,716074.5599999999,TADAWUL
 4349,Alinma Hospitality REIT Fund,6.97,715874.76,TADAWUL
-9637,Axelerated Solutions for Information & Communication Tech,10.45,701916.0499999999,TADAWUL
 3010,Arabian Cement Co.,17.16,679021.2,TADAWUL
 4141,Al-Omran Industrial & Trading Co.,18.7,645355.7,TADAWUL
 4170,Tourism Enterprise Co.,10.22,629020.56,TADAWUL
 4018,Almoosa Health Co.,104.5,579557,TADAWUL
 4330,Riyad REIT,3.96,578132.28,TADAWUL
-9579,Rimath Hospitality Company,36.5,571517,TADAWUL
 4014,Scientific and Medical Equipment House,26.62,565195.84,TADAWUL
 3007,Zahrat Al Waha For Trading Co.,2.41,545322.75,TADAWUL
-9552,Saudi Top for Trading Company,11.8,534292.2000000001,TADAWUL
 4072,MBC Group Company,15.39,531247.41,TADAWUL
 6040,Tabuk Agricultural Development Co.,31.86,517247.1,TADAWUL
 2150,National Co. for Glass Industries,35.72,515582.48,TADAWUL
-9539,Aqaseem Factory for Chemicals and Plastics Co.,2.79,504803.07,TADAWUL
 2180,Filing & Packing Materials Manufacturing Co.,35.06,483231.98000000004,TADAWUL
-9608,Al Ashghal Almoysra Company,18.1,470075.10000000003,TADAWUL
 8012,AlJazira Takaful Taawuni Co.,8.77,469107.3,TADAWUL
 3091,Al Jouf Cement Co.,4.14,458314.55999999994,TADAWUL
 1210,Basic Chemical Industries Co.,23.62,451472.68,TADAWUL
@@ -262,129 +249,24 @@ ticker,company,close,value_traded_sar,market
 4347,Bonyan REIT Fund,8.64,390096,TADAWUL
 4324,Banan Real Estate Company,2.85,387648.45,TADAWUL
 6012,Raydan Food Co.,12.53,373707.25,TADAWUL
-9602,Yaqeen Capital Company,7.4,353357.4,TADAWUL
 4192,Al-Saif Stores for Development & Investment Co.,5.6,327980.8,TADAWUL
 3004,Northern Region Cement Co.,6.16,311628.24,TADAWUL
 6001,Halwani Brothers Company,23.1,305774.7,TADAWUL
 4081,Nayifat Finance Company,8.1,298015.2,TADAWUL
 4339,Derayah REIT Fund,4.97,297151.32999999996,TADAWUL
-9607,ASG Plastic Factory Company,26.1,291589.2,TADAWUL
 2090,National Gypsum Co.,9.9,286555.5,TADAWUL
-9523,Group Five Pipe Saudi Ltd.,50.9,276234.3,TADAWUL
 1201,Takween Advanced Industries Co.,3.23,256581.51,TADAWUL
-9618,Al-Fakhera Men Tailoring Co.,28,227976,TADAWUL
-9648,Hamad Mohammed Bin Saedan Real Estate Co.,6.85,206979.59999999998,TADAWUL
 4336,Mulkia Gulf Real Estate REIT Fund,4.03,203712.47,TADAWUL
 4348,Alkhabeer REIT Fund,5.1,190235.09999999998,TADAWUL
-9601,Mohammed Hadi Al Rasheed and Partners Co.,54.95,188478.5,TADAWUL
-9569,Almuneef Co. for Trading Industry Agriculture & Contraracting,3.1,180838.5,TADAWUL
-9546,Naba Alsaha Medical Services Co.,21.99,175963.97999999998,TADAWUL
-9610,First Avenue Real Estate Development Company,1.66,170244.62,TADAWUL
-9595,WSM for Information Technology Co.,15,168780,TADAWUL
 4345,Alinma Retail REIT Fund,4.38,168555.54,TADAWUL
 3090,Tabuk Cement Co.,5.41,161969.99,TADAWUL
 4334,AL Maather REIT Fund,7.8,149549.4,TADAWUL
-9649,Jamjoom Fashion Trading Co.,84,135912,TADAWUL
-9532,Al-Jouf Healthy Water Bottling Company,1.59,122625.57,TADAWUL
-9527,AME Company for Medical Supplies,69.95,114298.3,TADAWUL
-9543,"Saudi Networkers Services Co., Ltd.",60,114180,TADAWUL
 4333,Taleem REIT Fund,10.05,99625.65000000001,TADAWUL
-9640,ASAS Makeen Real Estate Development and Investment Company,17,95268,TADAWUL
-9545,International Human Resources Company,4.08,94456.08,TADAWUL
-9600,Qomel Company,37,89429,TADAWUL
-9645,National Signage Industria Co.,11.1,87412.5,TADAWUL
-9515,Fesh Fash Snack Food Production Co.,3.6,86655.6,TADAWUL
 4331,AlJazira REIT Fund,9.8,84015.40000000001,TADAWUL
 1183,SHL Finance Co.,11.7,75944.7,TADAWUL
 4335,Musharaka REIT Fund,2.97,74003.49,TADAWUL
-9577,DAR ALMARKABAH For Renting Cars Company,8.18,69440.02,TADAWUL
 4337,Al Aziziah REIT Fund,3.56,67123.8,TADAWUL
 4332,Jadwa REIT Al-Haramain Fund,4.33,54107.68,TADAWUL
-9598,Al Mohafaza Company for Education,26,52936,TADAWUL
-9633,Service Equipment Co.,17.5,50207.5,TADAWUL
-9605,Neft Alsharq Co. for Chemical Industries,2.11,46854.659999999996,TADAWUL
-9636,Ethrad Trading Company,39.78,43797.78,TADAWUL
-9538,Naseej for Technology Co.,15.74,40215.7,TADAWUL
-9521,INMAR Company For Real Estate Development and Investment,20,39340,TADAWUL
-9588,Riyadh Steel Company,1.59,38360.340000000004,TADAWUL
-9549,Abdulaziz and Mansour Ibrahim Albabtin Co.,29,36685,TADAWUL
-9580,Al Rashid Industrial Co,29.82,36380.4,TADAWUL
-9589,Fad International Company,59.5,30880.5,TADAWUL
-9644,Naf Company for Feed for Industry,5.2,28407.600000000002,TADAWUL
-9541,Academy of Learning Co.,6.8,28342.399999999998,TADAWUL
-9603,Horizon Educational Company,74,28342,TADAWUL
-9560,WAJA company,5.44,26612.480000000003,TADAWUL
-9516,Natural Gas Distribution Company,33,25773,TADAWUL
-9542,KEIR International Co.,0.99,22672.98,TADAWUL
-9647,Wajd Life Trading Co.,4.3,21512.899999999998,TADAWUL
 4338,AlAhli REIT Fund 1,5.95,21146.3,TADAWUL
-9530,Arabian International Healthcare Holding Co.,16.94,20158.600000000002,TADAWUL
-9551,Knowledge Tower Trading Co.,8,19624,TADAWUL
 4346,MEFIC REIT Fund,2.67,19197.3,TADAWUL
-9586,Osool & Bakheet Investment Company,8.48,18223.52,TADAWUL
 4350,Alistithmar AREIC Diversified REIT Fund,6.23,17905.02,TADAWUL
-9566,Saudi Lime Industries Company,10.5,15739.5,TADAWUL
-9615,Mufeed Company,21.97,14588.08,TADAWUL
-9550,Sure Global Technology Company,36,11988,TADAWUL
-9594,Almodawat Specialized Medical Hospital Company,3.77,11698.31,TADAWUL
-9606,Altharwah Albashariyyah Co.,19.97,10943.56,TADAWUL
-9564,Horizon Food Company,34.96,10907.52,TADAWUL
-9510,National Building & Marketing Co.,64,10880,TADAWUL
-9613,Shalfa Facilities Management Co.,71.9,10497.400000000001,TADAWUL
-9635,Dkhoun National Trading Co.,50,9800,TADAWUL
-9544,Future Care Trading Co.,1.24,8841.2,TADAWUL
-9567,Ghida Al-Sultan Co.,16,8400,TADAWUL
-9587,Lana Medical Co.,1.58,8037.46,TADAWUL
-9628,Lamasat Company Limited,4.82,7736.1,TADAWUL
-9604,Miral Dental Clinics Co.,86.5,7352.5,TADAWUL
-9558,Alqemam for Computer Systems Co.,49,7105,TADAWUL
-9650,Sahat Almajd Trading Co.,5.5,6484.5,TADAWUL
-9625,Itmam Consultancy Co.,14.9,5960,TADAWUL
-9561,Knowledge Net Company,8,5440,TADAWUL
-9632,Future Vision for Health Training Co.,2.83,5127.96,TADAWUL
-9599,Taqat Mineral Trading Co,5.1,4794,TADAWUL
-9655,MSGA Investment Company,5.02,4282.0599999999995,TADAWUL
-9576,Paper Home Company,36,4032,TADAWUL
-9627,Twareat Medical Care Co.,8.11,3649.4999999999995,TADAWUL
-9631,Hedab Alkhaleej Trading Co.,32.16,3376.7999999999997,TADAWUL
-9583,United Mining Industries Company,54,3186,TADAWUL
-9639,Anmat Technology for Trading Co.,8.5,2635,TADAWUL
-9622,Shmoh Almadi Co.,8.17,2508.19,TADAWUL
-9651,Abdulaziz Altwijri Trading Co.,16.68,2285.16,TADAWUL
-9572,Al Razi Medical Company,25.5,2014.5,TADAWUL
-9575,Marble Design Company,5.5,1963.5,TADAWUL
-9611,United Arab Float Glass Co.,23.61,1959.6299999999999,TADAWUL
-9642,Time Entertainment Co.,19,1900,TADAWUL
-9621,Digital Research Company,17.4,1739.9999999999998,TADAWUL
-9522,Alhasoob Co.,33,1650,TADAWUL
-9548,Arabian Plastic Industrial Co.,30.24,1512,TADAWUL
-9609,Naas Petrol Factory Company,27.1,1382.1000000000001,TADAWUL
-9653,Khaled Dhafer & Bros for Logistic Services Co.,8.6,1264.2,TADAWUL
-9570,Tam Development Company,49.12,1031.52,TADAWUL
-9565,Meyar Company,20,1000,TADAWUL
-9571,Munawla Cargo Company,18,900,TADAWUL
-9563,Bena Steel Industries Company,33,825,TADAWUL
-9537,Amwaj International Co,13.2,805.1999999999999,TADAWUL
-9619,Multi Business Group for Projects Company,2,766,TADAWUL
-9624,Alshehili Company for metal industries,51.45,720.3000000000001,TADAWUL
-9597,Leaf Global Environmental Services Company,12.5,650,TADAWUL
-9584,Riyal Investment and Development Company,11.52,587.52,TADAWUL
-9592,Almujtama Alraida Medical Co.,18,540,TADAWUL
-9596,Quara Finance Company,15,495,TADAWUL
-9581,Clean life company,79.5,477,TADAWUL
-9626,Basma Adeem Medical Co.,6.2,434,TADAWUL
-9574,Professional Medical Expertise Co.,76.8,384,TADAWUL
-9620,Balsm Alofoq Medical Company,19.9,298.5,TADAWUL
-9634,Adeer Real Estate Co.,93,279,TADAWUL
-9617,Arabica Star Company,23,253,TADAWUL
-9630,Ratio Specialty Company For Trading,2.56,176.64000000000001,TADAWUL
-9585,Mulkia Investment Company,31.74,158.7,TADAWUL
-9533,Saudi Parts Center Co,13,130,TADAWUL
-9536,Arabian Food & Dairy Factories Co.,36,36,TADAWUL
-9641,Hawyia Auctions Co.,11.05,33.150000000000006,TADAWUL
-9593,Pan Gulf Marketing Co.,22,22,TADAWUL
-9555,Leen Alkhair Trading Co,13.18,13.18,TADAWUL
-9578,Atlas Elevators General Trading and Contracting Company,8,8,TADAWUL
-9568,Mayar Holding Co.,3.5,7,TADAWUL
-9553,Molan Steel Company,7,7,TADAWUL
-9524,Advance International Company for Communication and Information Technology,1.27,6.35,TADAWUL

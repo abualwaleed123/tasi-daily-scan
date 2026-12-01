@@ -74,7 +74,9 @@ def load_universe(path):
     df["ticker"] = df["ticker"].str.strip()
     if "company" not in df.columns:
         df["company"] = ""
-    return df[["ticker", "company"]].drop_duplicates("ticker")
+    df = df[["ticker", "company"]].drop_duplicates("ticker")
+    # استبعاد السوق الموازية (نمو): رموزها 95xx–99xx
+    return df[~df["ticker"].str.match(r"^9[5-9]\d\d$")]
 
 
 def _clean(df):
