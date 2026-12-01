@@ -93,7 +93,7 @@ def fetch_yahoo(tickers, period="2y", chunk=60):
     out = {}
     for i in range(0, len(tickers), chunk):
         part = tickers[i:i + chunk]
-        yt = [t if t.startswith("^") else f"{t}.SR" for t in part]
+        yt = [("^TASI.SR" if t == "^TASI" else t) if t.startswith("^") else f"{t}.SR" for t in part]
         raw = None
         for attempt in range(3):
             try:
@@ -425,7 +425,7 @@ def main(argv=None):
     ap.add_argument("--near-pct", type=float, default=2.5, help="المسافة القصوى للاختراق %%")
     ap.add_argument("--slip", type=float, default=0.01, help="هامش السعر الأقصى فوق الإغلاق")
     ap.add_argument("--max-bars", type=int, default=40)
-    ap.add_argument("--top", type=int, default=10, help="أقصى عدد في كل قائمة")
+    ap.add_argument("--top", type=int, default=15, help="أقصى عدد في كل قائمة")
     ap.add_argument("--public", action="store_true",
                     help="للنشر العام: لا تُحفظ صفقاتك المفتوحة في ملفات التقرير (تبقى في رسالة تيليجرام)")
     ap.add_argument("--open", action="store_true", help="افتح التقرير في المتصفح")
