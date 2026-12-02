@@ -246,6 +246,7 @@ def analyze(sym, name, raw, cfg):
                 close=close, entry_cap=cap, stop=stop,
                 risk_pct=(cap - stop) / cap * 100, qty=qty, risk_sar=risk_sar,
                 size_note="نصف حجم (الأسبوعي هابط)" if half_flag else "حجم كامل",
+                weekly_down=half_flag, fresh=fresh,
                 rel_vol=float(last.volume / last.vavg20),
                 resistance=rname, resistance_lvl=rlevel, rr_to_res=rr,
                 sma20=float(last.sma20), exit_rule=f"إغلاق تحت SMA20 ({fmt(last.sma20)}) أو الوقف أو 40 يوم",
@@ -269,10 +270,51 @@ def analyze(sym, name, raw, cfg):
                     dist_pct=dist, risk_pct=(cap - stop) / cap * 100,
                     qty=qty, risk_sar=risk_sar,
                     size_note="نصف حجم" if half_flag else "حجم كامل",
+                    weekly_down=half_flag,
                     need_vol=int(cfg.vol_mult * float(last.vavg20)),
                     rel_vol=float(last.volume / last.vavg20),
                 ))
     return res
+
+
+# ----------------------------------------------------------------------------
+# تقييم القوة (0–100): أخضر قوي / برتقالي متوسط / أحمر ضعيف
+# ----------------------------------------------------------------------------
+def _grade(score):
+    return "strong" if score >= 70 else ("mid" if score >= 45 else "weak")
+
+
+def _market_pts(mkt, full=10):
+    if mkt is None:
+        return full / 2
+    return full if mkt["above"] else 0
+
+
+def score_signal(s, mkt):
+    rv = s["rel_vol"]
+    vol = 25 if rv >= 3 else 18 if rv >= 2 else 10 if rv >= 1.5 else 3        # قوة حجم التداول
+    week = 20 if s["weekly_down"] is False else 0                              # الاتجاه الأسبوعي صاعد
+    rp = s["risk_pct"]
+    stop = 20 if rp <= 4 else 14 if rp <= 6 else 8                             # قرب الوقف
+    rr = s["rr_to_res"]
+    room = 15 if (rr is None or rr >= 2) else 9 if rr >= 1 else 2              # المجال قبل المقاومة
+    fresh = 10 if s["fresh"] else 4                                            # إشارة اليوم أقوى من أمس
+    total = vol + week + stop + room + fresh + _market_pts(mkt)
+    s["score"], s["grade"] = int(round(total)), _grade(total)
+
+
+def score_near(s, mkt):
+    d = s["dist_pct"]
+    close = 30 if d <= 0.5 else 22 if d <= 1 else 15 if d <= 1.5 else 8        # القرب من الاختراق
+    week = 25 if s["weekly_down"] is False else 0
+    rp = s["risk_pct"]
+    stop = 25 if rp <= 4 else 17 if rp <= 6 else 8
+    vol = 10 if s["rel_vol"] >= 1 else 4
+    total = close + week + stop + vol + _market_pts(mkt)
+    s["score"], s["grade"] = int(round(total)), _grade(total)
+
+
+EMOJI = {"strong": "🟢", "mid": "🟠", "weak": "🔴"}
 
 
 # ----------------------------------------------------------------------------
@@ -348,7 +390,7 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
     if not signals:
         L.append("لا يوجد اليوم.")
     for s in signals:
-        L.append(f"{s['sym']} {s['name']} [{s['status']}] إغلاق {fmt(s['close'])} | دخول غدًا بسعر أقصى {fmt(s['entry_cap'])} "
+        L.append(f"{EMOJI[s['grade']]} {s['score']} | {s['sym']} {s['name']} [{s['status']}] إغلاق {fmt(s['close'])} | دخول غدًا بسعر أقصى {fmt(s['entry_cap'])} "
                  f"| وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) | {s['qty']} سهم ({s['size_note']}) مخاطرة {fmt(s['risk_sar'], 0)} "
                  f"| حجم×{fmt(s['rel_vol'], 1)} | مقاومة {s['resistance']} {fmt(s['resistance_lvl'])}")
     L.append("")
@@ -356,9 +398,10 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
     if not near:
         L.append("لا يوجد.")
     for s in near:
-        L.append(f"{s['sym']} {s['name']}: إغلاق {fmt(s['close'])} | تفعيل فوق {fmt(s['trigger'])} (سعر أقصى {fmt(s['entry_cap'])}) "
+        L.append(f"{EMOJI[s['grade']]} {s['score']} | {s['sym']} {s['name']}: إغلاق {fmt(s['close'])} | تفعيل فوق {fmt(s['trigger'])} (سعر أقصى {fmt(s['entry_cap'])}) "
                  f"| وقف {fmt(s['stop'])} | {s['qty']} سهم | يلزم حجم > {s['need_vol']:,}")
     L.append("")
+    L.append("التقييم: 🟢 قوي (70+)  🟠 متوسط (45–69)  🔴 ضعيف (أقل من 45) — الأقوى أولًا")
     L.append("تذكير: لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف.")
     L.append(DISCLAIMER)
     return "\n".join(L)
@@ -375,11 +418,12 @@ def tv_link(sym):
 def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
     e = html.escape
 
-    def table(head, rows):
+    def table(head, rows, classes=None):
         if not rows:
             return "<p class='muted'>لا يوجد.</p>"
         h = "".join(f"<th>{e(x)}</th>" for x in head)
-        b = "".join("<tr>" + "".join(f"<td>{c if isinstance(c, Raw) else e(str(c))}</td>" for c in r) + "</tr>" for r in rows)
+        classes = classes or [""] * len(rows)
+        b = "".join(f'<tr class="{k}">' + "".join(f"<td>{c if isinstance(c, Raw) else e(str(c))}</td>" for c in r) + "</tr>" for r, k in zip(rows, classes))
         return f"<table><tr>{h}</tr>{b}</table>"
 
     if mkt:
@@ -389,11 +433,13 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
     else:
         cls, mtxt = "muted", "حالة المؤشر العام غير متاحة"
 
-    sig_rows = [[tv_link(s["sym"]), s["name"], s["status"], fmt(s["close"]), fmt(s["entry_cap"]), fmt(s["stop"]),
+    sig_cls = [s["grade"] for s in signals]
+    near_cls = [s["grade"] for s in near]
+    sig_rows = [[s["score"], tv_link(s["sym"]), s["name"], s["status"], fmt(s["close"]), fmt(s["entry_cap"]), fmt(s["stop"]),
                  f"{fmt(s['risk_pct'], 1)}%", s["qty"], fmt(s["risk_sar"], 0), s["size_note"],
                  fmt(s["rel_vol"], 1), f"{s['resistance']} {fmt(s['resistance_lvl'])}",
                  "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1)] for s in signals]
-    near_rows = [[tv_link(s["sym"]), s["name"], fmt(s["close"]), f"{fmt(s['dist_pct'], 1)}%", fmt(s["trigger"]),
+    near_rows = [[s["score"], tv_link(s["sym"]), s["name"], fmt(s["close"]), f"{fmt(s['dist_pct'], 1)}%", fmt(s["trigger"]),
                   fmt(s["entry_cap"]), fmt(s["stop"]), s["qty"], fmt(s["risk_sar"], 0), f"{s['need_vol']:,}"]
                  for s in near]
     pos_tbl = [[tv_link(r["sym"]), fmt(r.get("entry")), fmt(r.get("stop")), r.get("qty", ""), fmt(r.get("close")),
@@ -407,6 +453,7 @@ h1{{font-size:22px}} h2{{font-size:17px;margin-top:28px}}
 table{{border-collapse:collapse;width:100%;background:#fff;font-size:13px}}
 th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:#f0f0f0}}
 .banner{{padding:10px 14px;border-radius:6px;margin:10px 0}}
+tr.strong td{{background:#d7f0dd}} tr.mid td{{background:#fff0d6}} tr.weak td{{background:#fbdcd8}}
 .ok{{background:#e6f4ea}} .bad{{background:#fdecea}} .muted{{color:#888}}
 .foot{{margin-top:30px;color:#666;font-size:12px}}
 </style></head><body>
@@ -415,10 +462,11 @@ th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:
 <div class="banner muted">الحدود: صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} — مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال</div>
 <h2>صفقاتك المفتوحة</h2>
 {table(["الرمز","الدخول","الوقف","الكمية","الإغلاق","SMA20","R","الربح/الخسارة","الإجراء"], pos_tbl)}
+<div class="banner muted">🟢 قوي (70+) &nbsp; 🟠 متوسط (45–69) &nbsp; 🔴 ضعيف (أقل من 45) — مرتبة من الأقوى. التقييم من 100: حجم التداول، الاتجاه الأسبوعي، قرب الوقف، المجال قبل المقاومة، حداثة الإشارة، حالة السوق.</div>
 <h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>
-{table(["الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة"], sig_rows)}
+{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة"], sig_rows, sig_cls)}
 <h2>قريبة من الاختراق (أوامر شرطية)</h2>
-{table(["الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد"], near_rows)}
+{table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد"], near_rows, near_cls)}
 <p class="foot">الدخول: لا تشترِ إن افتتح السهم فوق السعر الأقصى. الخروج: إغلاق يومي تحت SMA20 أو ضرب الوقف أو مرور 40 شمعة.<br>{DISCLAIMER}</p>
 </body></html>"""
 
@@ -526,8 +574,12 @@ def main(argv=None):
         for o in out:
             (signals if o["kind"] == "signal" else near).append(o)
 
-    signals.sort(key=lambda s: (s["status"] != "جديدة اليوم", -s["rel_vol"]))
-    near.sort(key=lambda s: s["dist_pct"])
+    for x in signals:
+        score_signal(x, mkt)
+    for x in near:
+        score_near(x, mkt)
+    signals.sort(key=lambda x: -x["score"])
+    near.sort(key=lambda x: -x["score"])
     signals, near = signals[:cfg.top], near[:cfg.top]
 
     text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left)
