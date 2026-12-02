@@ -1,0 +1,12 @@
+name: probe-argaam
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: fetch argaam prices page
+        run: |
+          curl -sS -L -A "Mozilla/5.0" -o /tmp/a.html -w "HTTP %{http_code} size %{size_download}\n" "https://www.argaam.com/ar/company/companies-prices" || echo curl-failed
+          head -c 600 /tmp/a.html | tr -s ' \n' ' '; echo
+          grep -c "2222" /tmp/a.html || true
+          grep -o -E "26\.98|26\.66" /tmp/a.html | head -3
