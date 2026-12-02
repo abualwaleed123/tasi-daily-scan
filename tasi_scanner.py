@@ -280,9 +280,10 @@ def resistance_info(df, entry):
     return name, float(v)
 
 
-def analyze(sym, name, raw, cfg):
+def analyze(sym, name_arg, raw, cfg):
     if len(raw) < 120:
         return None
+    name = name_arg
     df = prepare(raw, cfg)
     last, prev = df.iloc[-1], df.iloc[-2]
     if np.isnan(last.sma50) or np.isnan(last.atr) or last.turn < cfg.min_turnover:
@@ -337,6 +338,30 @@ def analyze(sym, name, raw, cfg):
                     need_vol=int(cfg.vol_mult * float(last.vavg20)),
                     rel_vol=float(last.volume / last.vavg20),
                 ))
+    # ---- 3) استراتيجيات إضافية قيد الاختبار الحي (تُعرض كفرص فقط إذا كان السوق فوق SMA50) ----
+    try:
+        import strategies as S
+        st = S.build_from_prepared(df, cfg)
+        for sname in EXTRA_STRATS:
+            setup, stop_s, exit_spec = st[sname]
+            if not bool(setup.iloc[-1]) or np.isnan(stop_s.iloc[-1]):
+                continue
+            cap = round_up(close * (1 + cfg.slip))
+            stop = round_down(float(stop_s.iloc[-1]))
+            if stop >= cap or (cap - stop) / cap * 100 > cfg.max_stop_pct2:
+                continue
+            qty, risk_sar = size_position(cap, stop, cfg, half_flag)
+            lvl = float(exit_spec[1].iloc[-1])
+            what = "أدنى 20 يومًا" if "55" in sname else "SMA50"
+            res.append(dict(
+                kind="signal2", strategy=sname, sym=sym, name=name,
+                status="جديدة اليوم", close=close, entry_cap=cap, stop=stop,
+                risk_pct=(cap - stop) / cap * 100, qty=qty, risk_sar=risk_sar,
+                size_note="نصف حجم (الأسبوعي هابط)" if half_flag else "حجم كامل",
+                rel_vol=float(last.volume / last.vavg20), score=None, grade="-",
+                exit_rule=f"إغلاق تحت {what} ({fmt(lvl)}) أو الوقف أو {exit_spec[2]} شمعة"))
+    except Exception as ex:  # noqa
+        print(f"  تعذر حساب الاستراتيجيات الإضافية لـ {sym}: {ex}", file=sys.stderr)
     return res
 
 
@@ -378,12 +403,14 @@ def score_near(s, mkt):
 
 
 EMOJI = {"strong": "🟢", "mid": "🟠", "weak": "🔴"}
+BASE_STRAT = "اختراق 20 يوم + حجم (الأساس)"
+EXTRA_STRATS = ("اختراق 55 يوم (اتجاه طويل)", "تصحيح داخل اتجاه صاعد")
 
 
 # ----------------------------------------------------------------------------
 # سجل الإشارات الحي: يسجل كل إشارة ويقيس نتيجتها بعد 5 و10 و20 شمعة (بوحدة R)
 # ----------------------------------------------------------------------------
-LOG_COLS = ["date", "sym", "name", "status", "score", "grade", "close", "entry_cap", "stop", "r5", "r10", "r20"]
+LOG_COLS = ["date", "sym", "name", "strategy", "status", "score", "grade", "close", "entry_cap", "stop", "r5", "r10", "r20"]
 
 
 def update_signal_log(path, signals, data, date):
@@ -396,12 +423,14 @@ def update_signal_log(path, signals, data, date):
     for c in LOG_COLS:
         if c not in log.columns:
             log[c] = np.nan
-    have = set(zip(log["date"].astype(str), log["sym"].astype(str)))
+    log["strategy"] = log["strategy"].fillna(BASE_STRAT)
+    have = set(zip(log["date"].astype(str), log["sym"].astype(str), log["strategy"].astype(str)))
     new = []
     for s_ in signals:
-        if (str(date), s_["sym"]) in have:
+        strat = s_.get("strategy", BASE_STRAT)
+        if (str(date), s_["sym"], strat) in have:
             continue
-        new.append(dict(date=str(date), sym=s_["sym"], name=s_["name"], status=s_["status"], score=s_["score"],
+        new.append(dict(date=str(date), sym=s_["sym"], name=s_["name"], strategy=strat, status=s_["status"], score=s_["score"],
                         grade=s_["grade"], close=round(s_["close"], 2), entry_cap=s_["entry_cap"], stop=s_["stop"]))
     if new:
         log = pd.concat([log, pd.DataFrame(new)], ignore_index=True)
@@ -431,21 +460,26 @@ def update_signal_log(path, signals, data, date):
 
 
 def log_summary_html(log):
-    """جدول ملخص نتائج الإشارات المسجلة (بعد 5/10/20 شمعة) حسب اللون."""
+    """ملخص نتائج الإشارات المسجلة (بعد 5/10/20 شمعة) حسب الاستراتيجية ثم حسب اللون للأساس."""
     if log is None or len(log) == 0:
         return ""
-    rows = []
-    for label, g in [("الكل", log)] + [(EMOJI[k] + " " + n, log[log["grade"] == k])
-                                      for k, n in (("strong", "قوي"), ("mid", "متوسط"), ("weak", "ضعيف"))]:
-        cells = [label, len(g)]
+    log = log.copy()
+    log["strategy"] = log["strategy"].fillna(BASE_STRAT)
+
+    def cells(label, g):
+        out = [label, len(g)]
         for n in (5, 10, 20):
             r = pd.to_numeric(g[f"r{n}"], errors="coerce").dropna()
-            cells.append("-" if len(r) == 0 else f"{len(r)} صفقة | متوسط {r.mean():+.2f}R | رابحة {int((r > 0).mean() * 100)}%")
-        rows.append(cells)
+            out.append("-" if len(r) == 0 else f"{len(r)} صفقة | متوسط {r.mean():+.2f}R | رابحة {int((r > 0).mean() * 100)}%")
+        return out
+
+    rows = [cells(k, g) for k, g in log.groupby("strategy")]
+    base = log[log["strategy"] == BASE_STRAT]
+    rows += [cells(f"الأساس {EMOJI[k]} {n}", base[base["grade"] == k]) for k, n in (("strong", "قوي"), ("mid", "متوسط"), ("weak", "ضعيف"))]
     head = "".join(f"<th>{h}</th>" for h in ["الفئة", "عدد الإشارات", "بعد 5 شمعات", "بعد 10", "بعد 20"])
     body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
-    return (f"<h2>سجل الإشارات الحي (نتيجة كل إشارة ظهرت في الصفحة منذ البدء)</h2>"
-            f"<p class='muted'>R = الربح مقسومًا على المخاطرة، والوقف يُحتسب بالأدنى خلال المدة. العينة صغيرة في البداية فلا تبنِ عليها قبل عشرات الإشارات.</p>"
+    return ("<h2>سجل الإشارات الحي (نتيجة كل إشارة ظهرت في الصفحة منذ البدء)</h2>"
+            "<p class='muted'>R = الربح مقسومًا على المخاطرة، والوقف يُحتسب بالأدنى خلال المدة. العينة صغيرة في البداية فلا تبنِ عليها قبل عشرات الإشارات.</p>"
             f"<table><tr>{head}</tr>{body}</table>")
 
 
@@ -499,7 +533,7 @@ def market_state(idx_df):
                 date=idx_df.index[-1].date())
 
 
-def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
+def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signals2=None):
     L = []
     L.append(f"📊 مسح تداول — {date}")
     L.append(BACKTEST_WARNING)
@@ -509,6 +543,9 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
                  + ("" if mkt["above"] else "  ⚠️ السوق ضعيف: الأفضل تقليل الحجم أو الانتظار"))
     else:
         L.append("حالة المؤشر العام: غير متاحة")
+    gate = bool(mkt) and not mkt["above"]
+    if gate:
+        L.append("🚫 لا تداول اليوم: المؤشر العام تحت SMA50 — القوائم التالية للاطلاع فقط وليست فرصًا.")
     L.append(f"الحدود: صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} | مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال")
     L.append("")
     if pos_rows:
@@ -534,6 +571,14 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
         L.append(f"{EMOJI[s['grade']]} {s['score']} | {s['sym']} {s['name']}: إغلاق {fmt(s['close'])} | تفعيل فوق {fmt(s['trigger'])} (سعر أقصى {fmt(s['entry_cap'])}) "
                  f"| وقف {fmt(s['stop'])} | {s['qty']} سهم | يلزم حجم > {s['need_vol']:,}")
     L.append("")
+    L.append("")
+    L.append("— استراتيجيات إضافية قيد الاختبار الحي (فرص فقط إذا كان السوق فوق SMA50) —")
+    if not signals2:
+        L.append("لا يوجد.")
+    for s_ in (signals2 or []):
+        L.append(f"[{s_['strategy']}] {s_['sym']} {s_['name']}: إغلاق {fmt(s_['close'])} | دخول غدًا بسعر أقصى {fmt(s_['entry_cap'])} "
+                 f"| وقف {fmt(s_['stop'])} ({fmt(s_['risk_pct'], 1)}%) | {s_['qty']} سهم ({s_['size_note']}) | {s_['exit_rule']}")
+    L.append("")
     L.append("التقييم: 🟢 قوي (70+)  🟠 متوسط (45–69)  🔴 ضعيف (أقل من 45) — الأقوى أولًا")
     L.append("تذكير: لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف.")
     L.append(DISCLAIMER)
@@ -548,7 +593,7 @@ def tv_link(sym):
     return Raw(f'<a href="https://www.tradingview.com/chart/?symbol=TADAWUL%3A{sym}" target="_blank" rel="noopener">{sym}</a>')
 
 
-def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html=""):
+def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html="", signals2=None):
     e = html.escape
 
     def table(head, rows, classes=None):
@@ -578,6 +623,21 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_ht
     pos_tbl = [[tv_link(r["sym"]), fmt(r.get("entry")), fmt(r.get("stop")), r.get("qty", ""), fmt(r.get("close")),
                 fmt(r.get("sma20")), fmt(r.get("r"), 1), fmt(r.get("pnl"), 0), r["action"]] for r in pos_rows]
 
+    sig2_rows = [[s_["strategy"], tv_link(s_["sym"]), s_["name"], fmt(s_["close"]), fmt(s_["entry_cap"]), fmt(s_["stop"]),
+                  f"{fmt(s_['risk_pct'], 1)}%", s_["qty"], fmt(s_["risk_sar"], 0), s_["size_note"], s_["exit_rule"]]
+                 for s_ in (signals2 or [])]
+    gate = bool(mkt) and not mkt["above"]
+    lists_html = f"""<div class="banner muted">🟢 قوي (70+) &nbsp; 🟠 متوسط (45–69) &nbsp; 🔴 ضعيف (أقل من 45) — مرتبة من الأقوى. التقييم من 100: حجم التداول، الاتجاه الأسبوعي، قرب الوقف، المجال قبل المقاومة، حداثة الإشارة، حالة السوق.</div>
+<h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>
+{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة"], sig_rows, sig_cls)}
+<h2>قريبة من الاختراق (أوامر شرطية)</h2>
+{table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد"], near_rows, near_cls)}
+<h2>استراتيجيات إضافية قيد الاختبار الحي (اختراق 55 يومًا، وتصحيح داخل اتجاه صاعد)</h2>
+<p class='muted'>أفضل أداءً في الاختبار التاريخي حين يكون السوق فوق SMA50، لكنها لم تُختبر حيًا بعد. حجمها صغير حتى تثبت نفسها.</p>
+{table(["الاستراتيجية","الرمز","الشركة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","الخروج"], sig2_rows)}"""
+    if gate:
+        lists_html = ('<div class="banner bad big">🚫 لا تداول اليوم: المؤشر العام تحت SMA50. حسب الاختبار التاريخي هذا النوع من الأسواق تخسر فيه استراتيجيات الاتجاه أو تتعادل.</div>'
+                      '<details><summary>عرض القوائم للاطلاع فقط (ليست فرصًا)</summary>' + lists_html + '</details>')
     return f"""<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
 <title>مسح تداول {date}</title>
 <style>
@@ -589,6 +649,7 @@ th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:
 tr.strong td{{background:#d7f0dd}} tr.mid td{{background:#fff0d6}} tr.weak td{{background:#fbdcd8}}
 .ok{{background:#e6f4ea}} .bad{{background:#fdecea}} .muted{{color:#888}}
 .foot{{margin-top:30px;color:#666;font-size:12px}}
+.big{{font-size:17px;font-weight:bold}} summary{{cursor:pointer;margin:10px 0;color:#555}}
 </style></head><body>
 <h1>📊 مسح تداول — {date}</h1>
 <div class="banner bad">{e(BACKTEST_WARNING)}</div>
@@ -596,11 +657,7 @@ tr.strong td{{background:#d7f0dd}} tr.mid td{{background:#fff0d6}} tr.weak td{{b
 <div class="banner muted">الحدود: صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} — مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال</div>
 <h2>صفقاتك المفتوحة</h2>
 {table(["الرمز","الدخول","الوقف","الكمية","الإغلاق","SMA20","R","الربح/الخسارة","الإجراء"], pos_tbl)}
-<div class="banner muted">🟢 قوي (70+) &nbsp; 🟠 متوسط (45–69) &nbsp; 🔴 ضعيف (أقل من 45) — مرتبة من الأقوى. التقييم من 100: حجم التداول، الاتجاه الأسبوعي، قرب الوقف، المجال قبل المقاومة، حداثة الإشارة، حالة السوق.</div>
-<h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>
-{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة"], sig_rows, sig_cls)}
-<h2>قريبة من الاختراق (أوامر شرطية)</h2>
-{table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد"], near_rows, near_cls)}
+{lists_html}
 {log_html}
 <p class="foot">الدخول: لا تشترِ إن افتتح السهم فوق السعر الأقصى. الخروج: إغلاق يومي تحت SMA20 أو ضرب الوقف أو مرور 40 شمعة.<br>{DISCLAIMER}</p>
 </body></html>"""
@@ -639,6 +696,7 @@ def main(argv=None):
     ap.add_argument("--max-stop-pct", type=float, default=8.0, help="أقصى بُعد للوقف عن سعر الدخول %%")
     ap.add_argument("--log", default=None, help="مسار سجل الإشارات الحي (csv)؛ مثال data/signals_log.csv")
     ap.add_argument("--no-tv", action="store_true", help="لا تستخدم TradingView لتصحيح آخر شمعة والمؤشر")
+    ap.add_argument("--max-stop-pct2", type=float, default=12.0, help="أقصى بُعد للوقف للاستراتيجيتين الإضافيتين %%")
     ap.add_argument("--slip", type=float, default=0.01, help="هامش السعر الأقصى فوق الإغلاق")
     ap.add_argument("--max-bars", type=int, default=40)
     ap.add_argument("--top", type=int, default=15, help="أقصى عدد في كل قائمة")
@@ -706,7 +764,7 @@ def main(argv=None):
     slots = cfg.max_open - n_open
     risk_left = max(0.0, cfg.max_open_risk - open_risk)
 
-    signals, near = [], []
+    signals, near, signals2 = [], [], []
     for sym in tickers:
         if sym not in data or sym in pos_syms:
             continue
@@ -714,7 +772,7 @@ def main(argv=None):
         if not out:
             continue
         for o in out:
-            (signals if o["kind"] == "signal" else near).append(o)
+            {"signal": signals, "near": near, "signal2": signals2}[o["kind"]].append(o)
 
     for x in signals:
         score_signal(x, mkt)
@@ -722,14 +780,15 @@ def main(argv=None):
         score_near(x, mkt)
     signals.sort(key=lambda x: -x["score"])
     near.sort(key=lambda x: -x["score"])
-    signals, near = signals[:cfg.top], near[:cfg.top]
+    signals2.sort(key=lambda x: (x["strategy"], x["risk_pct"]))
+    signals, near, signals2 = signals[:cfg.top], near[:cfg.top], signals2[:cfg.top * 2]
 
     log_html = ""
     if cfg.log:
-        log_df = update_signal_log(cfg.log, signals, data, date)
+        log_df = update_signal_log(cfg.log, signals + signals2, data, date)
         log_html = log_summary_html(log_df)
-    text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left)
-    page = build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html)
+    text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signals2)
+    page = build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html, signals2)
     if stale:
         text = stale + "\n\n" + text
         page = page.replace("<h1>", f'<div class="banner bad">{html.escape(stale)}</div><h1>', 1)
@@ -739,8 +798,8 @@ def main(argv=None):
         page = page.replace("<h1>", f'<div class="banner muted">{html.escape(note)}</div><h1>', 1)
 
     if cfg.public:
-        saved_text = build_text(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk)
-        saved_page = build_html(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk, log_html)
+        saved_text = build_text(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk, signals2)
+        saved_page = build_html(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk, log_html, signals2)
         if stale:
             saved_text = stale + "\n\n" + saved_text
             saved_page = saved_page.replace("<h1>", f'<div class="banner bad">{html.escape(stale)}</div><h1>', 1)
