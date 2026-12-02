@@ -1,0 +1,12 @@
+name: probe-tradingview
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: query tradingview scanner
+        run: |
+          curl -sS -A "Mozilla/5.0" -H "Content-Type: application/json" -o /tmp/t.json -w "HTTP %{http_code} size %{size_download}\n" \
+            -X POST "https://scanner.tradingview.com/ksa/scan" \
+            -d '{"columns":["name","close","change","volume","SMA20","SMA50","ATR","High.1M","relative_volume_10d_calc","update_mode"],"filter":[{"left":"name","operation":"in_range","right":["2010","1010","2222"]}],"range":[0,5]}' || echo curl-failed
+          head -c 1200 /tmp/t.json; echo
