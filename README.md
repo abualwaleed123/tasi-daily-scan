@@ -52,3 +52,7 @@
 3. Settings ← Secrets and variables ← Actions، وأضف (اختياري): TELEGRAM_BOT_TOKEN وTELEGRAM_CHAT_ID وPOSITIONS_CSV
    (محتوى positions.csv كاملًا بما فيه السطر الأول). صفقاتك لا تظهر في الصفحة العامة، وتصلك في تيليجرام فقط.
 4. Actions ← مسح تداول اليومي ← Run workflow للتجربة. رابط الصفحة: https://<اسمك>.github.io/<اسم المستودع>/
+
+## مصدر البيانات
+- التاريخ: Yahoo Finance. إن تأخرت آخر شمعة في Yahoo تُصحَّح من TradingView (فتح/أعلى/أدنى/إغلاق/حجم)، والمؤشر العام TASI يؤخذ من TradingView أيضًا.
+- هذا يستخدم نقطة الاستعلام العامة لماسح TradingView وهي غير رسمية وقد تتغير أو تُحجب. إن حدث ذلك يعود البرنامج إلى Yahoo وحده ويظهر تحذير التأخر. عطّله بـ --no-tv.

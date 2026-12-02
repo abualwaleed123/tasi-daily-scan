@@ -139,6 +139,67 @@ def fetch_index(candidates=("^TASI.SR", "TASI.SR", "^TASI")):
     return None
 
 
+TV_URL = "https://scanner.tradingview.com/ksa/scan"
+
+
+def _tv_post(tickers, columns):
+    import requests
+    r = requests.post(TV_URL, json={"symbols": {"tickers": tickers}, "columns": columns},
+                      headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+    r.raise_for_status()
+    return r.json().get("data", [])
+
+
+def fetch_tv_bars(tickers, chunk=80):
+    """شمعة اليوم (فتح/أعلى/أدنى/إغلاق/حجم) من TradingView — لتصحيح تأخر Yahoo."""
+    out = {}
+    cols = ["name", "open", "high", "low", "close", "volume"]
+    for i in range(0, len(tickers), chunk):
+        part = tickers[i:i + chunk]
+        try:
+            for row in _tv_post([f"TADAWUL:{t}" for t in part], cols):
+                d = row["d"]
+                if all(x is not None for x in d[1:6]) and d[5] > 0 and d[4] > 0:
+                    out[d[0]] = dict(open=d[1], high=d[2], low=d[3], close=d[4], volume=d[5])
+        except Exception as ex:  # noqa
+            print(f"  تعذر جلب شموع TradingView: {ex}", file=sys.stderr)
+    return out
+
+
+def fetch_tv_index():
+    """المؤشر العام TASI مع SMA50 جاهزًا من TradingView."""
+    try:
+        rows = _tv_post(["TADAWUL:TASI"], ["name", "close", "SMA50"])
+        d = rows[0]["d"]
+        return dict(close=float(d[1]), sma50=float(d[2]), above=bool(d[1] > d[2]), date=None)
+    except Exception as ex:  # noqa
+        print(f"  تعذر جلب المؤشر من TradingView: {ex}", file=sys.stderr)
+        return None
+
+
+def expected_session():
+    """آخر جلسة مكتملة متوقعة بتوقيت الرياض (الأحد–الخميس، بعد 3:30 م)."""
+    now = dt.datetime.utcnow() + dt.timedelta(hours=3)
+    exp = now.date() if now.time() >= dt.time(15, 30) else now.date() - dt.timedelta(days=1)
+    while exp.weekday() in (4, 5):
+        exp -= dt.timedelta(days=1)
+    return exp
+
+
+def patch_with_tv(data, exp):
+    """إن كانت آخر شمعة في Yahoo أقدم من الجلسة المتوقعة، أضف شمعة اليوم من TradingView."""
+    stale = [t for t, d in data.items() if d.index[-1].date() < exp]
+    if not stale:
+        return 0
+    bars = fetch_tv_bars(stale)
+    n = 0
+    for t, b in bars.items():
+        row = pd.DataFrame([b], index=[pd.Timestamp(exp)])[["open", "high", "low", "close", "volume"]]
+        data[t] = pd.concat([data[t], row])
+        n += 1
+    return n
+
+
 def load_csv_dir(path, tickers):
     """بديل: ملفات CSV (Date,Open,High,Low,Close,Volume) باسم الرمز، مثال 2010.csv"""
     out = {}
@@ -502,6 +563,7 @@ def main(argv=None):
     ap.add_argument("--min-turnover", type=float, default=1_000_000)
     ap.add_argument("--near-pct", type=float, default=2.5, help="المسافة القصوى للاختراق %%")
     ap.add_argument("--max-stop-pct", type=float, default=8.0, help="أقصى بُعد للوقف عن سعر الدخول %%")
+    ap.add_argument("--no-tv", action="store_true", help="لا تستخدم TradingView لتصحيح آخر شمعة والمؤشر")
     ap.add_argument("--slip", type=float, default=0.01, help="هامش السعر الأقصى فوق الإغلاق")
     ap.add_argument("--max-bars", type=int, default=40)
     ap.add_argument("--top", type=int, default=15, help="أقصى عدد في كل قائمة")
@@ -535,24 +597,29 @@ def main(argv=None):
         idx = load_csv_dir(cfg.csv_dir, ["TASI"]).get("TASI")
     else:
         data = fetch_yahoo([t for t in need if t != "^TASI"])
-        idx = fetch_index()
+        idx = None
+        tv_mkt = fetch_tv_index()
+        if tv_mkt is None:
+            idx = fetch_index()
     if not data:
         print("لم يتم تحميل أي بيانات. تحقق من الإنترنت أو من تثبيت yfinance.", file=sys.stderr)
         return 1
 
+    exp = expected_session()
+    patched = 0
+    if not cfg.csv_dir and not cfg.no_tv:
+        patched = patch_with_tv(data, exp)
+        print(f"  شموع مصححة من TradingView: {patched}", file=sys.stderr)
     last_dates = pd.Series({k: v.index[-1] for k, v in data.items()})
     date = last_dates.max().date()
     print(f"آخر تاريخ بيانات: {date}", file=sys.stderr)
     # تجاهل الأسهم المتوقفة (آخر بيانات أقدم من أسبوع)
     data = {k: v for k, v in data.items() if (last_dates.max() - v.index[-1]).days <= 7}
 
-    mkt = market_state(idx)
-
-    # آخر جلسة متوقعة بتوقيت الرياض (الأحد–الخميس، بعد 3:30 م)
-    now = dt.datetime.utcnow() + dt.timedelta(hours=3)
-    exp = now.date() if now.time() >= dt.time(15, 30) else now.date() - dt.timedelta(days=1)
-    while exp.weekday() in (4, 5):  # الجمعة والسبت
-        exp -= dt.timedelta(days=1)
+    if cfg.csv_dir:
+        mkt = market_state(idx)
+    else:
+        mkt = dict(tv_mkt, date=date) if tv_mkt else market_state(idx)
     stale = None
     if not cfg.csv_dir and date < exp:
         stale = f"⚠️ بيانات Yahoo متأخرة: آخر تاريخ {date} والمتوقع {exp}. لا تعتمد على هذا التقرير، أعد التشغيل لاحقًا."
@@ -587,6 +654,10 @@ def main(argv=None):
     if stale:
         text = stale + "\n\n" + text
         page = page.replace("<h1>", f'<div class="banner bad">{html.escape(stale)}</div><h1>', 1)
+    note = f"ℹ️ آخر شمعة لـ {patched} سهم صُحّحت من TradingView لأن Yahoo متأخر." if patched else None
+    if note:
+        text = note + "\n" + text
+        page = page.replace("<h1>", f'<div class="banner muted">{html.escape(note)}</div><h1>', 1)
 
     if cfg.public:
         saved_text = build_text(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk)
@@ -594,6 +665,9 @@ def main(argv=None):
         if stale:
             saved_text = stale + "\n\n" + saved_text
             saved_page = saved_page.replace("<h1>", f'<div class="banner bad">{html.escape(stale)}</div><h1>', 1)
+        if note:
+            saved_text = note + "\n" + saved_text
+            saved_page = saved_page.replace("<h1>", f'<div class="banner muted">{html.escape(note)}</div><h1>', 1)
     else:
         saved_text, saved_page = text, page
     out_dir = Path(cfg.out)
