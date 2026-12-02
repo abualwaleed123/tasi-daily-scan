@@ -169,6 +169,25 @@ def main(argv=None):
     table(tr, tr.rr.map(lambda x: "لا مقاومة قريبة" if pd.isna(x) else ("<1R" if x < 1 else ("1-2R" if x < 2 else "2R+"))), "المجال قبل المقاومة")
     table(tr, tr.mkt.map({True: "السوق فوق SMA50", False: "السوق تحت SMA50"}).fillna("غير معروف"), "حالة السوق (بديل)")
     print("\nمتوسط مدة الصفقة (شمعات):", round(tr.bars.mean(), 1))
+
+    # ---- تحليل أعمق ----
+    table(tr, "year", "حسب السنة")
+    tr["combo"] = np.where((tr.wdown == False) & (tr.mkt == True), "أسبوعي صاعد + سوق فوق", "غير ذلك")
+    table(tr, ["period", "combo"], "الفترة × (أسبوعي صاعد + سوق فوق)")
+    tr["rvb"] = pd.cut(tr.rv, [0, 1.5, 2, 3, 100], labels=["<1.5", "1.5-2", "2-3", "3+"])
+    tr["wk"] = tr.wdown.map({True: "هابط", False: "صاعد"}).fillna("؟")
+    tr["mk"] = tr.mkt.map({True: "سوق فوق", False: "سوق تحت"}).fillna("؟")
+    late = tr[tr.year >= 2023]
+    table(late, "wk", "2023+: الاتجاه الأسبوعي")
+    table(late, "mk", "2023+: حالة السوق (بديل)")
+    table(late, "rvb", "2023+: حجم التداول")
+    table(tr, ["wk", "mk"], "الأسبوعي × السوق (الكل)")
+    table(late, ["wk", "mk"], "الأسبوعي × السوق (2023+)")
+    # تقييم مبسط جديد مبني على العوامل التي ظهر أثرها
+    tr["s2"] = (tr.wk == "صاعد").astype(int) * 40 + (tr.mk == "سوق فوق").astype(int) * 40 + tr.rvb.map({"<1.5": 0, "1.5-2": 10, "2-3": 20, "3+": 5}).astype(float)
+    tr["g2"] = pd.cut(tr.s2, [-1, 39, 79, 200], labels=["ضعيف", "متوسط", "قوي"])
+    table(tr, "g2", "التقييم المبسط الجديد (الكل)")
+    table(tr[tr.year >= 2023], "g2", "التقييم المبسط الجديد (2023+)")
     return 0
 
 
