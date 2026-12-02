@@ -372,24 +372,6 @@ def tv_link(sym):
     return Raw(f'<a href="https://www.tradingview.com/chart/?symbol=TADAWUL%3A{sym}" target="_blank" rel="noopener">{sym}</a>')
 
 
-def live_widget(signals, near):
-    """جدول أسعار مباشرة (TradingView) للأسهم المرشحة؛ يُحمَّل في متصفحك عند فتح الصفحة."""
-    import json
-    groups = []
-    if signals:
-        groups.append({"name": "إشارات اختراق", "symbols": [{"name": f"TADAWUL:{x['sym']}", "displayName": x["name"]} for x in signals]})
-    if near:
-        groups.append({"name": "قريبة من الاختراق", "symbols": [{"name": f"TADAWUL:{x['sym']}", "displayName": x["name"]} for x in near]})
-    if not groups:
-        return ""
-    cfg = {"width": "100%", "height": 620, "symbolsGroups": groups, "showSymbolLogo": False,
-           "colorTheme": "light", "isTransparent": False, "locale": "ar_AE"}
-    return ('<h2>الأسعار الآن (مباشرة من TradingView — قد تتأخر عن السوق)</h2>'
-            '<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div>'
-            '<script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>'
-            + json.dumps(cfg, ensure_ascii=False) + '</script></div>')
-
-
 def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
     e = html.escape
 
@@ -437,7 +419,6 @@ th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:
 {table(["الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة"], sig_rows)}
 <h2>قريبة من الاختراق (أوامر شرطية)</h2>
 {table(["الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد"], near_rows)}
-{live_widget(signals, near)}
 <p class="foot">الدخول: لا تشترِ إن افتتح السهم فوق السعر الأقصى. الخروج: إغلاق يومي تحت SMA20 أو ضرب الوقف أو مرور 40 شمعة.<br>{DISCLAIMER}</p>
 </body></html>"""
 
