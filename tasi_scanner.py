@@ -489,6 +489,11 @@ def update_signal_log(path, signals, data, date):
     for s_ in signals:
         strat = s_.get("strategy", BASE_STRAT)
         if (str(date), s_["sym"], strat) in have:
+            # إشارة مسجلة اليوم سابقًا بلا بيانات مالية (تشغيل أقدم في اليوم نفسه): أكمل الحقول المالية فقط
+            m = (log["date"].astype(str) == str(date)) & (log["sym"].astype(str) == s_["sym"]) & (log["strategy"].astype(str) == strat)
+            if s_.get("fund") and log.loc[m, "roe"].isna().all() and log.loc[m, "eps"].isna().all():
+                for k, v in fund_fields(s_["fund"]).items():
+                    log.loc[m, k] = v
             continue
         new.append(dict(date=str(date), sym=s_["sym"], name=s_["name"], strategy=strat, status=s_["status"], score=s_["score"],
                         grade=s_["grade"], close=round(s_["close"], 2), entry_cap=s_["entry_cap"], stop=s_["stop"],
