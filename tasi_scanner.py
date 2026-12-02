@@ -364,6 +364,32 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
     return "\n".join(L)
 
 
+class Raw(str):
+    """نص HTML لا يُهرَّب."""
+
+
+def tv_link(sym):
+    return Raw(f'<a href="https://www.tradingview.com/chart/?symbol=TADAWUL%3A{sym}" target="_blank" rel="noopener">{sym}</a>')
+
+
+def live_widget(signals, near):
+    """جدول أسعار مباشرة (TradingView) للأسهم المرشحة؛ يُحمَّل في متصفحك عند فتح الصفحة."""
+    import json
+    groups = []
+    if signals:
+        groups.append({"name": "إشارات اختراق", "symbols": [{"name": f"TADAWUL:{x['sym']}", "displayName": x["name"]} for x in signals]})
+    if near:
+        groups.append({"name": "قريبة من الاختراق", "symbols": [{"name": f"TADAWUL:{x['sym']}", "displayName": x["name"]} for x in near]})
+    if not groups:
+        return ""
+    cfg = {"width": "100%", "height": 620, "symbolsGroups": groups, "showSymbolLogo": False,
+           "colorTheme": "light", "isTransparent": False, "locale": "ar_AE"}
+    return ('<h2>الأسعار الآن (مباشرة من TradingView — قد تتأخر عن السوق)</h2>'
+            '<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div>'
+            '<script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js" async>'
+            + json.dumps(cfg, ensure_ascii=False) + '</script></div>')
+
+
 def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
     e = html.escape
 
@@ -371,7 +397,7 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
         if not rows:
             return "<p class='muted'>لا يوجد.</p>"
         h = "".join(f"<th>{e(x)}</th>" for x in head)
-        b = "".join("<tr>" + "".join(f"<td>{e(str(c))}</td>" for c in r) + "</tr>" for r in rows)
+        b = "".join("<tr>" + "".join(f"<td>{c if isinstance(c, Raw) else e(str(c))}</td>" for c in r) + "</tr>" for r in rows)
         return f"<table><tr>{h}</tr>{b}</table>"
 
     if mkt:
@@ -381,14 +407,14 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left):
     else:
         cls, mtxt = "muted", "حالة المؤشر العام غير متاحة"
 
-    sig_rows = [[s["sym"], s["name"], s["status"], fmt(s["close"]), fmt(s["entry_cap"]), fmt(s["stop"]),
+    sig_rows = [[tv_link(s["sym"]), s["name"], s["status"], fmt(s["close"]), fmt(s["entry_cap"]), fmt(s["stop"]),
                  f"{fmt(s['risk_pct'], 1)}%", s["qty"], fmt(s["risk_sar"], 0), s["size_note"],
                  fmt(s["rel_vol"], 1), f"{s['resistance']} {fmt(s['resistance_lvl'])}",
                  "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1)] for s in signals]
-    near_rows = [[s["sym"], s["name"], fmt(s["close"]), f"{fmt(s['dist_pct'], 1)}%", fmt(s["trigger"]),
+    near_rows = [[tv_link(s["sym"]), s["name"], fmt(s["close"]), f"{fmt(s['dist_pct'], 1)}%", fmt(s["trigger"]),
                   fmt(s["entry_cap"]), fmt(s["stop"]), s["qty"], fmt(s["risk_sar"], 0), f"{s['need_vol']:,}"]
                  for s in near]
-    pos_tbl = [[r["sym"], fmt(r.get("entry")), fmt(r.get("stop")), r.get("qty", ""), fmt(r.get("close")),
+    pos_tbl = [[tv_link(r["sym"]), fmt(r.get("entry")), fmt(r.get("stop")), r.get("qty", ""), fmt(r.get("close")),
                 fmt(r.get("sma20")), fmt(r.get("r"), 1), fmt(r.get("pnl"), 0), r["action"]] for r in pos_rows]
 
     return f"""<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
@@ -411,6 +437,7 @@ th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:
 {table(["الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة"], sig_rows)}
 <h2>قريبة من الاختراق (أوامر شرطية)</h2>
 {table(["الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد"], near_rows)}
+{live_widget(signals, near)}
 <p class="foot">الدخول: لا تشترِ إن افتتح السهم فوق السعر الأقصى. الخروج: إغلاق يومي تحت SMA20 أو ضرب الوقف أو مرور 40 شمعة.<br>{DISCLAIMER}</p>
 </body></html>"""
 
