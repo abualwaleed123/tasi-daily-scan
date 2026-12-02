@@ -168,6 +168,65 @@ def fetch_tv_bars(tickers, chunk=80):
     return out
 
 
+FUND_COLS = ["return_on_equity", "debt_to_equity", "net_margin", "total_revenue_yoy_growth_ttm",
+             "earnings_per_share_diluted_yoy_growth_ttm", "price_earnings_ttm", "free_cash_flow_ttm",
+             "current_ratio", "earnings_per_share_diluted_ttm"]
+
+
+def fetch_tv_fundamentals(tickers, chunk=60):
+    """بيانات مالية حالية (TTM) من TradingView — معلومة فقط ولا تدخل في الدرجة. تُسجَّل مع كل إشارة للتقييم الحي."""
+    out = {}
+    cols = ["name"] + FUND_COLS
+    tickers = sorted(set(tickers))
+    for i in range(0, len(tickers), chunk):
+        part = tickers[i:i + chunk]
+        try:
+            for row in _tv_post([f"TADAWUL:{t}" for t in part], cols):
+                d = row["d"]
+                out[d[0]] = dict(zip(FUND_COLS, d[1:]))
+        except Exception as ex:  # noqa
+            print(f"  تعذر جلب البيانات المالية من TradingView: {ex}", file=sys.stderr)
+    return out
+
+
+def _num(x, nd=1):
+    return None if x is None or (isinstance(x, float) and np.isnan(x)) else round(float(x), nd)
+
+
+def fund_fields(f):
+    """حقول التسجيل في السجل الحي."""
+    f = f or {}
+    fcf = _num(f.get("free_cash_flow_ttm"), 0)
+    return dict(roe=_num(f.get("return_on_equity")), de=_num(f.get("debt_to_equity"), 2), nm=_num(f.get("net_margin")),
+                rev_g=_num(f.get("total_revenue_yoy_growth_ttm")), eps_g=_num(f.get("earnings_per_share_diluted_yoy_growth_ttm")),
+                pe=_num(f.get("price_earnings_ttm")), fcf_m=None if fcf is None else round(fcf / 1e6),
+                cur=_num(f.get("current_ratio"), 2), eps=_num(f.get("earnings_per_share_diluted_ttm"), 2))
+
+
+def fund_text(f):
+    """سطر مختصر للعرض (معلومة فقط)."""
+    if not f:
+        return ""
+    v = fund_fields(f)
+    parts = []
+    if v["roe"] is not None:
+        parts.append(f"ROE {v['roe']:.0f}%")
+    if v["de"] is not None:
+        parts.append(f"ديون {v['de']:.1f}×")
+    if v["nm"] is not None:
+        parts.append(f"هامش {v['nm']:.0f}%")
+    if v["rev_g"] is not None:
+        parts.append(f"إيرادات {v['rev_g']:+.0f}%")
+    if v["pe"] is not None:
+        parts.append(f"P/E {v['pe']:.1f}")
+    flags = []
+    if v["eps"] is not None and v["eps"] < 0:
+        flags.append("⚠️خاسرة")
+    if v["de"] is not None and v["de"] > 2:
+        flags.append("⚠️ديون عالية")
+    return " ".join(parts) + (" " + " ".join(flags) if flags else "")
+
+
 def fetch_tv_index():
     """المؤشر العام TASI مع SMA50 جاهزًا من TradingView."""
     try:
@@ -410,7 +469,8 @@ EXTRA_STRATS = ("اختراق 55 يوم (اتجاه طويل)", "تصحيح دا
 # ----------------------------------------------------------------------------
 # سجل الإشارات الحي: يسجل كل إشارة ويقيس نتيجتها بعد 5 و10 و20 شمعة (بوحدة R)
 # ----------------------------------------------------------------------------
-LOG_COLS = ["date", "sym", "name", "strategy", "status", "score", "grade", "close", "entry_cap", "stop", "r5", "r10", "r20"]
+LOG_COLS = ["date", "sym", "name", "strategy", "status", "score", "grade", "close", "entry_cap", "stop", "r5", "r10", "r20",
+            "roe", "de", "nm", "rev_g", "eps_g", "pe", "fcf_m", "cur", "eps"]
 
 
 def update_signal_log(path, signals, data, date):
@@ -431,7 +491,8 @@ def update_signal_log(path, signals, data, date):
         if (str(date), s_["sym"], strat) in have:
             continue
         new.append(dict(date=str(date), sym=s_["sym"], name=s_["name"], strategy=strat, status=s_["status"], score=s_["score"],
-                        grade=s_["grade"], close=round(s_["close"], 2), entry_cap=s_["entry_cap"], stop=s_["stop"]))
+                        grade=s_["grade"], close=round(s_["close"], 2), entry_cap=s_["entry_cap"], stop=s_["stop"],
+                        **fund_fields(s_.get("fund"))))
     if new:
         log = pd.concat([log, pd.DataFrame(new)], ignore_index=True)
     # حساب النتائج للصفوف الناضجة
@@ -563,6 +624,8 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
         L.append(f"{EMOJI[s['grade']]} {s['score']} | {s['sym']} {s['name']} [{s['status']}] إغلاق {fmt(s['close'])} | دخول غدًا بسعر أقصى {fmt(s['entry_cap'])} "
                  f"| وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) | {s['qty']} سهم ({s['size_note']}) مخاطرة {fmt(s['risk_sar'], 0)} "
                  f"| حجم×{fmt(s['rel_vol'], 1)} | مقاومة {s['resistance']} {fmt(s['resistance_lvl'])}")
+        if s.get("fund"):
+            L.append(f"   📋 {fund_text(s['fund'])}")
     L.append("")
     L.append("— قريبة من الاختراق (أوامر شرطية) —")
     if not near:
@@ -578,7 +641,10 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
     for s_ in (signals2 or []):
         L.append(f"[{s_['strategy']}] {s_['sym']} {s_['name']}: إغلاق {fmt(s_['close'])} | دخول غدًا بسعر أقصى {fmt(s_['entry_cap'])} "
                  f"| وقف {fmt(s_['stop'])} ({fmt(s_['risk_pct'], 1)}%) | {s_['qty']} سهم ({s_['size_note']}) | {s_['exit_rule']}")
+        if s_.get("fund"):
+            L.append(f"   📋 {fund_text(s_['fund'])}")
     L.append("")
+    L.append("📋 البيانات المالية معلومة فقط (TTM الحالية) ولا تدخل في الدرجة؛ تُسجَّل مع الإشارات لتقييمها لاحقًا.")
     L.append("التقييم: 🟢 قوي (70+)  🟠 متوسط (45–69)  🔴 ضعيف (أقل من 45) — الأقوى أولًا")
     L.append("تذكير: لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف.")
     L.append(DISCLAIMER)
@@ -616,25 +682,27 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_ht
     sig_rows = [[s["score"], tv_link(s["sym"]), s["name"], s["status"], fmt(s["close"]), fmt(s["entry_cap"]), fmt(s["stop"]),
                  f"{fmt(s['risk_pct'], 1)}%", s["qty"], fmt(s["risk_sar"], 0), s["size_note"],
                  fmt(s["rel_vol"], 1), f"{s['resistance']} {fmt(s['resistance_lvl'])}",
-                 "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1)] for s in signals]
+                 "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1), fund_text(s.get("fund")) or "-"] for s in signals]
     near_rows = [[s["score"], tv_link(s["sym"]), s["name"], fmt(s["close"]), f"{fmt(s['dist_pct'], 1)}%", fmt(s["trigger"]),
-                  fmt(s["entry_cap"]), fmt(s["stop"]), s["qty"], fmt(s["risk_sar"], 0), f"{s['need_vol']:,}"]
+                  fmt(s["entry_cap"]), fmt(s["stop"]), s["qty"], fmt(s["risk_sar"], 0), f"{s['need_vol']:,}",
+                  fund_text(s.get("fund")) or "-"]
                  for s in near]
     pos_tbl = [[tv_link(r["sym"]), fmt(r.get("entry")), fmt(r.get("stop")), r.get("qty", ""), fmt(r.get("close")),
                 fmt(r.get("sma20")), fmt(r.get("r"), 1), fmt(r.get("pnl"), 0), r["action"]] for r in pos_rows]
 
     sig2_rows = [[s_["strategy"], tv_link(s_["sym"]), s_["name"], fmt(s_["close"]), fmt(s_["entry_cap"]), fmt(s_["stop"]),
-                  f"{fmt(s_['risk_pct'], 1)}%", s_["qty"], fmt(s_["risk_sar"], 0), s_["size_note"], s_["exit_rule"]]
+                  f"{fmt(s_['risk_pct'], 1)}%", s_["qty"], fmt(s_["risk_sar"], 0), s_["size_note"], s_["exit_rule"],
+                  fund_text(s_.get("fund")) or "-"]
                  for s_ in (signals2 or [])]
     gate = bool(mkt) and not mkt["above"]
     lists_html = f"""<div class="banner muted">🟢 قوي (70+) &nbsp; 🟠 متوسط (45–69) &nbsp; 🔴 ضعيف (أقل من 45) — مرتبة من الأقوى. التقييم من 100: حجم التداول، الاتجاه الأسبوعي، قرب الوقف، المجال قبل المقاومة، حداثة الإشارة، حالة السوق.</div>
 <h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>
-{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة"], sig_rows, sig_cls)}
+{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة","المالية (معلومة فقط)"], sig_rows, sig_cls)}
 <h2>قريبة من الاختراق (أوامر شرطية)</h2>
-{table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد"], near_rows, near_cls)}
+{table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد","المالية (معلومة فقط)"], near_rows, near_cls)}
 <h2>استراتيجيات إضافية قيد الاختبار الحي (اختراق 55 يومًا، وتصحيح داخل اتجاه صاعد)</h2>
 <p class='muted'>أفضل أداءً في الاختبار التاريخي حين يكون السوق فوق SMA50، لكنها لم تُختبر حيًا بعد. حجمها صغير حتى تثبت نفسها.</p>
-{table(["الاستراتيجية","الرمز","الشركة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","الخروج"], sig2_rows)}"""
+{table(["الاستراتيجية","الرمز","الشركة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","الخروج","المالية (معلومة فقط)"], sig2_rows)}"""
     if gate:
         lists_html = ('<div class="banner bad big">🚫 لا تداول اليوم: المؤشر العام تحت SMA50. حسب الاختبار التاريخي هذا النوع من الأسواق تخسر فيه استراتيجيات الاتجاه أو تتعادل.</div>'
                       '<details><summary>عرض القوائم للاطلاع فقط (ليست فرصًا)</summary>' + lists_html + '</details>')
@@ -669,8 +737,17 @@ def send_telegram(text):
         return
     try:
         import requests
-        requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
-                      data={"chat_id": chat, "text": text[:4000]}, timeout=20)
+        parts, cur = [], ""
+        for line in text.split("\n"):
+            if len(cur) + len(line) + 1 > 3900 and cur:
+                parts.append(cur)
+                cur = ""
+            cur += line + "\n"
+        if cur.strip():
+            parts.append(cur)
+        for part in parts:
+            requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
+                          data={"chat_id": chat, "text": part}, timeout=20)
         print("تم الإرسال إلى تيليجرام")
     except Exception as ex:  # noqa
         print(f"تعذر الإرسال لتيليجرام: {ex}", file=sys.stderr)
@@ -783,6 +860,10 @@ def main(argv=None):
     signals2.sort(key=lambda x: (x["strategy"], x["risk_pct"]))
     signals, near, signals2 = signals[:cfg.top], near[:cfg.top], signals2[:cfg.top * 2]
 
+    if not cfg.csv_dir and not cfg.no_tv:
+        fund = fetch_tv_fundamentals([x["sym"] for x in signals + near + signals2])
+        for x in signals + near + signals2:
+            x["fund"] = fund.get(x["sym"])
     log_html = ""
     if cfg.log:
         log_df = update_signal_log(cfg.log, signals + signals2, data, date)
@@ -813,7 +894,8 @@ def main(argv=None):
     (out_dir / f"{date}.txt").write_text(saved_text, encoding="utf-8")
     (out_dir / f"{date}.html").write_text(saved_page, encoding="utf-8")
     (out_dir / "index.html").write_text(saved_page, encoding="utf-8")
-    rows = [dict(s, list="signal") for s in signals] + [dict(s, list="near") for s in near]
+    rows = [dict({k: v for k, v in s.items() if k != "fund"}, list="signal") for s in signals] + \
+           [dict({k: v for k, v in s.items() if k != "fund"}, list="near") for s in near]
     if rows:
         pd.DataFrame(rows).to_csv(out_dir / f"{date}.csv", index=False, encoding="utf-8-sig")
 
