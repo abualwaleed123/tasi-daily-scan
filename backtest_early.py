@@ -22,6 +22,10 @@ def build_early(d, cfg, mkt):
     atr = d.atr
     turn_ok = d.turn > cfg.min_turnover
     out = {}
+    # تصحيح خلل: كان الوقف قد يلتصق بالسعر (مخاطرة شبه صفرية) فتنفجر قيمة R. نفرض حدًا أدنى 1×ATR
+    # لكل الاستراتيجيات المبكرة (وقف أضيق من ذلك تضربه حركة السوق العادية في الواقع أيضًا).
+    def floor_stop(s):
+        return s.combine(c - 1.0 * atr, min)
 
     # م1) قاع أعلى + استعادة SMA20 (بداية صعود): قاع آخر 10 أيام أعلى من قاع الـ30 يومًا قبلها،
     #     إغلاق يعبر SMA20 من الأسفل بحجم 1.2x، والسعر لم يتجاوز SMA50 بأكثر من 5% (مبكر).
@@ -30,7 +34,7 @@ def build_early(d, cfg, mkt):
     hl = L10 > prior * 1.02
     cross = (c > d.sma20) & (c.shift(1) <= d.sma20.shift(1))
     e1 = hl & cross & (v > 1.2 * d.vavg20) & (c < d.sma50 * 1.05) & turn_ok
-    out["مبكر 1: قاع أعلى + استعادة SMA20"] = (e1, (L10 - 0.2 * atr), ("below", d.sma20, 40))
+    out["مبكر 1: قاع أعلى + استعادة SMA20"] = (e1, floor_stop(L10 - 0.2 * atr), ("below", d.sma20, 40))
 
     # م2) ارتداد من دعم: السعر ضمن 3% من أدنى 60 يومًا (قبل آخر 5 أيام)، لمس الدعم خلال 3 أيام،
     #     شمعة انعكاس صاعدة (إغلاق فوق الافتتاح والإغلاق السابق وفي أعلى 40% من مداها) وحجم فوق المتوسط.
@@ -40,7 +44,7 @@ def build_early(d, cfg, mkt):
     rng = (h - l).replace(0, np.nan)
     bull = (c > o) & (c > c.shift(1)) & ((c - l) / rng > 0.6)
     e2 = touch & near_s & bull & (v > d.vavg20) & turn_ok
-    out["مبكر 2: ارتداد من دعم + شمعة انعكاس"] = (e2, (l.rolling(3).min() - 0.2 * atr), ("above", d.sma20, 15))
+    out["مبكر 2: ارتداد من دعم + شمعة انعكاس"] = (e2, floor_stop(l.rolling(3).min() - 0.2 * atr), ("above", d.sma20, 15))
 
     # م3) انكماش ثم انفجار: قاعدة هادئة (تذبذب منخفض + حجم جاف) ثم أول يوم بحجم 2x وإغلاق فوق أعلى 10 أيام
     atrp = atr / c * 100
@@ -49,7 +53,7 @@ def build_early(d, cfg, mkt):
     rangep = (h.rolling(40).max() - l.rolling(40).min()) / c
     pop = (c > h.rolling(10).max().shift(1)) & (c > o) & (v > 2 * d.vavg20) & (c > d.sma20)
     e3 = pop & (rank < 35) & dry & (rangep < 0.30) & turn_ok
-    out["مبكر 3: انكماش ثم انفجار"] = (e3, d.low10, ("below", d.sma20, 40))
+    out["مبكر 3: انكماش ثم انفجار"] = (e3, floor_stop(d.low10), ("below", d.sma20, 40))
 
     # م4) قوة نسبية مبكرة: السهم +5% خلال 20 يومًا بينما السوق سالب، وفوق SMA20 وقرب أعلى 20 يومًا
     r_s = c / c.shift(20) - 1
