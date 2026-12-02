@@ -120,6 +120,25 @@ def fetch_yahoo(tickers, period="2y", chunk=60):
     return out
 
 
+def fetch_index(candidates=("^TASI.SR", "TASI.SR", "^TASI")):
+    """المؤشر العام من Yahoo: جرّب عدة رموز حتى يرجع أحدها ببيانات."""
+    import yfinance as yf
+
+    for sym in candidates:
+        try:
+            d = yf.download(sym, period="1y", interval="1d", auto_adjust=False, progress=False)
+            if isinstance(d.columns, pd.MultiIndex):
+                d.columns = d.columns.get_level_values(0)
+            d = _clean(d)
+            if len(d) >= 55:
+                print(f"  المؤشر العام من الرمز {sym}", file=sys.stderr)
+                return d
+        except Exception:
+            pass
+    print("  تعذر تحميل المؤشر العام", file=sys.stderr)
+    return None
+
+
 def load_csv_dir(path, tickers):
     """بديل: ملفات CSV (Date,Open,High,Low,Close,Volume) باسم الرمز، مثال 2010.csv"""
     out = {}
@@ -459,8 +478,8 @@ def main(argv=None):
         data = load_csv_dir(cfg.csv_dir, tickers + pos_syms)
         idx = load_csv_dir(cfg.csv_dir, ["TASI"]).get("TASI")
     else:
-        data = fetch_yahoo(need)
-        idx = data.pop("^TASI", None)
+        data = fetch_yahoo([t for t in need if t != "^TASI"])
+        idx = fetch_index()
     if not data:
         print("لم يتم تحميل أي بيانات. تحقق من الإنترنت أو من تثبيت yfinance.", file=sys.stderr)
         return 1
@@ -472,6 +491,15 @@ def main(argv=None):
     data = {k: v for k, v in data.items() if (last_dates.max() - v.index[-1]).days <= 7}
 
     mkt = market_state(idx)
+
+    # آخر جلسة متوقعة بتوقيت الرياض (الأحد–الخميس، بعد 3:30 م)
+    now = dt.datetime.utcnow() + dt.timedelta(hours=3)
+    exp = now.date() if now.time() >= dt.time(15, 30) else now.date() - dt.timedelta(days=1)
+    while exp.weekday() in (4, 5):  # الجمعة والسبت
+        exp -= dt.timedelta(days=1)
+    stale = None
+    if not cfg.csv_dir and date < exp:
+        stale = f"⚠️ بيانات Yahoo متأخرة: آخر تاريخ {date} والمتوقع {exp}. لا تعتمد على هذا التقرير، أعد التشغيل لاحقًا."
 
     pos_rows = check_positions(pos, data, cfg) if len(pos) else []
     active = [r for r in pos_rows if "close" in r and r["action"].startswith("🟢")]
@@ -496,10 +524,16 @@ def main(argv=None):
 
     text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left)
     page = build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left)
+    if stale:
+        text = stale + "\n\n" + text
+        page = page.replace("<h1>", f'<div class="banner bad">{html.escape(stale)}</div><h1>', 1)
 
     if cfg.public:
         saved_text = build_text(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk)
         saved_page = build_html(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk)
+        if stale:
+            saved_text = stale + "\n\n" + saved_text
+            saved_page = saved_page.replace("<h1>", f'<div class="banner bad">{html.escape(stale)}</div><h1>', 1)
     else:
         saved_text, saved_page = text, page
     out_dir = Path(cfg.out)
