@@ -75,8 +75,8 @@ def load_universe(path):
     if "company" not in df.columns:
         df["company"] = ""
     df = df[["ticker", "company"]].drop_duplicates("ticker")
-    # استبعاد السوق الموازية (نمو): رموزها 95xx–99xx
-    return df[~df["ticker"].str.match(r"^9[5-9]\d\d$")]
+    # استبعاد: السوق الموازية (95xx–99xx) والصناديق المتداولة (94xx و47xx) والصناديق العقارية (433x–435x)
+    return df[~df["ticker"].str.match(r"^(9[4-9]\d\d|47\d\d|43[3-5]\d)$")]
 
 
 def _clean(df):
@@ -217,7 +217,7 @@ def analyze(sym, name, raw, cfg):
     if fresh or carried:
         cap = round_up(close * (1 + cfg.slip))
         stop = round_down(min(float(last.low10), close - 1.5 * float(last.atr)))
-        if stop < cap:
+        if stop < cap and (cap - stop) / cap * 100 <= cfg.max_stop_pct:
             qty, risk_sar = size_position(cap, stop, cfg, half_flag)
             rname, rlevel = resistance_info(df, cap)
             rr = None if rlevel is None else (rlevel - cap) / (cap - stop)
@@ -242,7 +242,7 @@ def analyze(sym, name, raw, cfg):
             cap = round_up(trig * (1 + cfg.slip))
             low10n = float(df.low.iloc[-10:].min())
             stop = round_down(min(low10n, trig - 1.5 * float(last.atr)))
-            if stop < cap:
+            if stop < cap and (cap - stop) / cap * 100 <= cfg.max_stop_pct:
                 qty, risk_sar = size_position(cap, stop, cfg, half_flag)
                 res.append(dict(
                     kind="near", sym=sym, name=name,
@@ -426,6 +426,7 @@ def main(argv=None):
     ap.add_argument("--vol-mult", type=float, default=1.5)
     ap.add_argument("--min-turnover", type=float, default=1_000_000)
     ap.add_argument("--near-pct", type=float, default=2.5, help="المسافة القصوى للاختراق %%")
+    ap.add_argument("--max-stop-pct", type=float, default=8.0, help="أقصى بُعد للوقف عن سعر الدخول %%")
     ap.add_argument("--slip", type=float, default=0.01, help="هامش السعر الأقصى فوق الإغلاق")
     ap.add_argument("--max-bars", type=int, default=40)
     ap.add_argument("--top", type=int, default=15, help="أقصى عدد في كل قائمة")
