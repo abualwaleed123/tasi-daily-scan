@@ -16,6 +16,49 @@ import backtest_strategies as B
 import tasi_scanner as T
 
 
+def simulate(sym, d, setup, stop_s, exit_spec, cfg):
+    kind, ref, max_bars = exit_spec
+    n = len(d)
+    o, h, l, c = d.open.values, d.high.values, d.low.values, d.close.values
+    refv = ref.values
+    st = setup.fillna(False).values
+    stv = stop_s.values
+    idx = d.index
+    trades = []
+    i = 260
+    while i < n - 2:
+        if not st[i] or np.isnan(stv[i]):
+            i += 1
+            continue
+        cap = T.round_up(c[i] * (1 + cfg.slip))
+        stop = T.round_down(stv[i])
+        if stop >= cap or (cap - stop) / cap * 100 > cfg.max_stop_pct or o[i + 1] > cap:
+            i += 1
+            continue
+        entry = o[i + 1]
+        # تجاهل الدخول الذي يفتح ملاصقًا للوقف: مخاطرة أقل من 1% غير منطقية وتفسد وحدة R
+        if entry <= stop or (entry - stop) / entry < 0.01:
+            i += 1
+            continue
+        ex_px = ex_j = None
+        j = i + 1
+        while j < n:
+            if l[j] <= stop:
+                ex_px, ex_j = min(stop, o[j]), j
+                break
+            hit = (c[j] < refv[j]) if kind == "below" else (c[j] > refv[j])
+            if j + 1 < n and ((not np.isnan(refv[j]) and hit) or j - i >= max_bars):
+                ex_px, ex_j = o[j + 1], j + 1
+                break
+            j += 1
+        if ex_px is None:
+            break
+        r = (ex_px * (1 - 0.0006) - entry * (1 + 0.0006)) / (entry - stop)
+        trades.append(dict(sym=sym, date=idx[i], r=r, bars=ex_j - i))
+        i = ex_j
+    return trades
+
+
 def build_early(d, cfg, mkt):
     """mkt: سلسلة إغلاق المتوسط المتساوي للسوق (بنفس فهرس التواريخ) لقياس القوة النسبية."""
     c, h, l, o, v = d.close, d.high, d.low, d.open, d.volume
@@ -96,7 +139,7 @@ def main(argv=None):
         m = ew.reindex(d.index).ffill()
         strat.update(build_early(d, cfg, m))
         for name, (setup, stop_s, ex) in strat.items():
-            for t in B.simulate(sym, d, setup, stop_s, ex, cfg):
+            for t in simulate(sym, d, setup, stop_s, ex, cfg):
                 all_tr.append(dict(strategy=name, **t))
     tr = pd.DataFrame(all_tr)
     if tr.empty:
@@ -127,6 +170,8 @@ def main(argv=None):
     print(pd.DataFrame(rows).to_string(index=False))
     print("\n=== منذ 2023: متوسط أيام الاحتفاظ ===")
     print(tr[tr.year >= 2023].groupby("strategy").bars.mean().round(1).to_string())
+    print("\n=== أكبر R في كل استراتيجية (للتأكد من غياب القيم الشاذة) ===")
+    print(tr.groupby("strategy").r.agg(["max", "min"]).round(1).to_string())
     tr.to_csv(cfg.out, index=False, encoding="utf-8-sig")
     return 0
 
