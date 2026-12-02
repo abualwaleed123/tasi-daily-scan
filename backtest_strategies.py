@@ -134,6 +134,9 @@ def main(argv=None):
     data = T.load_csv_dir(cfg.csv_dir, tickers) if cfg.csv_dir else T.fetch_yahoo(tickers, period=cfg.period)
     data = {k: v for k, v in data.items() if len(v) >= cfg.min_bars}
     print(f"أسهم: {len(data)}")
+    closes = pd.DataFrame({k: v["close"] for k, v in data.items()})
+    ew = (1 + closes.pct_change(fill_method=None).mean(axis=1).fillna(0)).cumprod()
+    reg = pd.DataFrame({"m50": ew > ew.rolling(50).mean(), "m200": ew > ew.rolling(200).mean()})
     all_tr = []
     for sym, df in data.items():
         d, strat = build(df, cfg)
@@ -146,6 +149,9 @@ def main(argv=None):
         return 0
     tr["year"] = pd.to_datetime(tr.date).dt.year
     tr["period"] = np.where(tr.year >= 2023, "2023+", "قبل 2023")
+    tr = tr.join(reg, on="date")
+    tr["m50"] = tr.m50.map({True: "فوق SMA50", False: "تحت SMA50"})
+    tr["m200"] = tr.m200.map({True: "فوق SMA200", False: "تحت SMA200"})
     rows = []
     for name, g in tr.groupby("strategy"):
         rows.append(dict(strategy=name, scope="الكل", **stats(g.r)))
@@ -164,6 +170,19 @@ def main(argv=None):
     for (name, y), g in tr.groupby(["strategy", "year"]):
         yr2.setdefault(name, {})[y] = stats(g.r)["avgR"]
     print(pd.DataFrame(yr2).T.to_string())
+    for col, title in (("m50", "حالة السوق (متوسط الأسهم) مقابل SMA50"), ("m200", "حالة السوق مقابل SMA200")):
+        print(f"\n=== {title}: كل الاستراتيجيات (الكل) ===")
+        rows = []
+        for (name, m), g in tr.groupby(["strategy", col]):
+            rows.append(dict(strategy=name, market=m, **stats(g.r)))
+        print(pd.DataFrame(rows).to_string(index=False))
+        print(f"\n=== {title}: منذ 2023 ===")
+        rows = []
+        for (name, m), g in tr[tr.year >= 2023].groupby(["strategy", col]):
+            rows.append(dict(strategy=name, market=m, **stats(g.r)))
+        print(pd.DataFrame(rows).to_string(index=False))
+    print("\n=== السوق مقابل SMA200 حسب السنة (نسبة الأيام فوق) ===")
+    print((reg.m200.groupby(reg.index.year).mean() * 100).round(0).to_string())
     tr.to_csv("strategies_trades.csv", index=False, encoding="utf-8-sig")
     return 0
 
