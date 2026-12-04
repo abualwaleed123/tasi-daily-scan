@@ -41,6 +41,9 @@ def main():
     need = sorted(set(MONTHLY) | set(WEEKLY))
     data = T.fetch_yahoo(need, period="10y")
     idx = T.fetch_index()
+    for t in [t for t in need if t not in data]:
+        part = T.fetch_yahoo([t], period="10y")
+        data.update(part)
     miss = [t for t in need if t not in data]
     print("بدون بيانات:", miss)
     if idx is not None and len(idx):
@@ -68,6 +71,21 @@ def main():
                 continue
             got = last_level(data[t], rule, asof, b, s)
             print(f"{name} {t}: المنشور {v:.2f}  حسابي {got if got is None else round(got, 2)}  {'✓' if ok(got, v) else '✗'}")
+    print("\n=== تشخيص الأسبوعي غير المطابق: آخر 12 شمعة (نهاية، فتح، أعلى، أدنى، إغلاق، نسبة الجسم، معتمدة) ===")
+    for t, v in WEEKLY.items():
+        if t not in data:
+            continue
+        got = last_level(data[t], "W", asof_w, b, s)
+        if ok(got, v):
+            continue
+        d = data[t][data[t].index <= pd.Timestamp(asof_w)]
+        bars, _ = TP.resample_complete(d, "W")
+        lv = TP.levels(bars, b, s)
+        print(f"-- {t}: المنشور {v}  حسابي {got}")
+        tail = bars.tail(12).copy()
+        tail["body"] = ((tail.open - tail.close) / (tail.high - tail.low)).round(2)
+        tail["appr"] = lv.approved.tail(12).values
+        print(tail[["open", "high", "low", "close", "body", "appr"]].round(2).to_string())
     if "^TASI" in data:
         got = last_level(data["^TASI"], "W", "2026-11-26", b, s)
         print(f"تاسي أسبوعي: المنشور {TASI_WEEKLY}  حسابي {got if got is None else round(got, 2)}  {'✓' if ok(got, TASI_WEEKLY) else '✗'}")
