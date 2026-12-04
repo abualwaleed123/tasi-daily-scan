@@ -1,0 +1,26 @@
+name: خريطة نقاط العودة
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python return_map.py
+      - name: حفظ الخريطة في المستودع
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add data/return_map.csv || true
+          if ! git diff --cached --quiet; then
+            git commit -m "update return map"
+            git pull --rebase -q origin main || true
+            git push -q origin HEAD:main || true
+          fi
