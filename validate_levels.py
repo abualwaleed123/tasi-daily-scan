@@ -48,21 +48,21 @@ def main():
     print("بدون بيانات:", miss)
     if idx is not None and len(idx):
         data["^TASI"] = idx
-    grid = [(b, s) for b in (0.4, 0.45, 0.5, 0.55, 0.6) for s in (0.0, 0.4, 0.6, 0.8)]
+    grid = [(b, s) for b in (0.45, 0.5, 0.55) for s in (0.0, 0.015, 0.02, 0.03)]
     rows = []
     for b, s in grid:
         m = sum(ok(last_level(data[t], "M", "2026-12-02", b, s), v) for t, v in MONTHLY.items() if t in data)
-        w1 = sum(ok(last_level(data[t], "W", "2026-11-26", b, s), v) for t, v in WEEKLY.items() if t in data)
-        w2 = sum(ok(last_level(data[t], "W", "2026-12-03", b, s), v) for t, v in WEEKLY.items() if t in data)
+        w1 = sum(ok(last_level(data[t], "W", "2026-11-19", b, s), v) for t, v in WEEKLY.items() if t in data)
+        w2 = sum(ok(last_level(data[t], "W", "2026-11-26", b, s), v) for t, v in WEEKLY.items() if t in data)
         tw = int("^TASI" in data and ok(last_level(data["^TASI"], "W", "2026-11-26", b, s), TASI_WEEKLY))
-        rows.append(dict(body=b, size=s, monthly=f"{m}/{len(MONTHLY)}", weekly_to_1126=f"{w1}/{len(WEEKLY)}",
-                         weekly_to_1203=f"{w2}/{len(WEEKLY)}", tasi=tw, total=m + max(w1, w2) + tw))
+        rows.append(dict(body=b, size=s, monthly=f"{m}/{len(MONTHLY)}", weekly_to_1119=f"{w1}/{len(WEEKLY)}",
+                         weekly_to_1126=f"{w2}/{len(WEEKLY)}", tasi=tw, total=m + max(w1, w2) + tw))
     res = pd.DataFrame(rows).sort_values("total", ascending=False)
     print("\n=== نتائج الشبكة (عدد المستويات المطابقة) ===")
     print(res.to_string(index=False))
     best = res.iloc[0]
     b, s = float(best.body), float(best["size"])
-    asof_w = "2026-11-26" if int(best.weekly_to_1126.split("/")[0]) >= int(best.weekly_to_1203.split("/")[0]) else "2026-12-03"
+    asof_w = "2026-11-19" if int(best.weekly_to_1119.split("/")[0]) >= int(best.weekly_to_1126.split("/")[0]) else "2026-11-26"
     print(f"\n=== تفصيل أفضل تركيبة: body>{b}  size>={s}  أسبوعي حتى {asof_w} ===")
     for name, tbl, rule, asof in (("شهري", MONTHLY, "M", "2026-12-02"), ("أسبوعي", WEEKLY, "W", asof_w)):
         for t, v in tbl.items():

@@ -5,7 +5,7 @@
 
 الأساس لكل إطار زمني (يومي/أسبوعي/شهري):
   * الشمعة البيعية المعتمدة: شمعة حمراء (إغلاق < فتح) جسمها > BODY_MIN من مداها (أعلى-أدنى)
-    وحجمها ليس ضئيلًا (مداها >= SIZE_MIN × متوسط مدى آخر 10 شموع).
+    ومداها ليس ضئيلًا (مداها >= SIZE_MIN من الإغلاق، مثل 2%).
   * نقطة العودة = قمة آخر شمعة بيعية معتمدة مكتملة.
   * الإطار إيجابي بإغلاق فوق نقطة العودة، ويبقى كذلك حتى تظهر شمعة بيعية معتمدة جديدة (sticky).
   * التوافق = عدد الأطر الإيجابية من 3.
@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 BODY_MIN = 0.5
-SIZE_MIN = 0.6
+SIZE_MIN = 0.02   # أقل مدى للشمعة المعتمدة كنسبة من إغلاقها (يستبعد الشموع الضئيلة)
 
 
 def resample_complete(df, rule):
@@ -55,10 +55,9 @@ def levels(bars, body_min=BODY_MIN, size_min=SIZE_MIN):
     o, h, l, c = bars.open.values, bars.high.values, bars.low.values, bars.close.values
     n = len(bars)
     rng = h - l
-    avg = pd.Series(rng).shift(1).rolling(10, min_periods=3).mean().values
     with np.errstate(divide="ignore", invalid="ignore"):
         body = np.where(rng > 0, (o - c) / rng, 0.0)
-    approved = (c < o) & (rng > 0) & (body > body_min) & ((np.isnan(avg)) | (rng >= size_min * avg))
+    approved = (c < o) & (rng > 0) & (body > body_min) & (rng >= size_min * c)
     level = np.full(n, np.nan)
     sr = np.full(n, np.nan)
     sl = np.full(n, np.nan)
