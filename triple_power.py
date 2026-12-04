@@ -65,21 +65,26 @@ def levels(bars, body_min=BODY_MIN, size_min=SIZE_MIN):
     pos_ns = np.zeros(n, bool)
     flip = np.zeros(n, bool)
     brk_low = np.full(n, np.nan)
-    cur_lv = cur_r = cur_l = np.nan
+    stop_cur = np.full(n, np.nan)   # قاع شمعة الاختراق الأخيرة ما دام الإطار إيجابيًا
+    cur_lv = cur_r = cur_l = cur_stop = np.nan
     p = False
     for k in range(n):
         if approved[k]:
             cur_lv, cur_r, cur_l = h[k], rng[k], l[k]
             p = False
+            cur_stop = np.nan
         elif not np.isnan(cur_lv) and not p and c[k] > cur_lv:
             p = True
             flip[k] = True
             brk_low[k] = l[k]
+            cur_stop = l[k]
         level[k], sr[k], sl[k] = cur_lv, cur_r, cur_l
+        stop_cur[k] = cur_stop
         pos[k] = p
         pos_ns[k] = (not np.isnan(cur_lv)) and c[k] > cur_lv
     out = pd.DataFrame({"level": level, "sell_range": sr, "sell_low": sl, "pos": pos, "pos_ns": pos_ns,
-                        "flip": flip, "brk_low": brk_low, "approved": approved}, index=bars.index)
+                        "flip": flip, "brk_low": brk_low, "approved": approved, "stop_cur": stop_cur},
+                       index=bars.index)
     return out
 
 
@@ -95,7 +100,7 @@ def triple_state(df, body_min=BODY_MIN, size_min=SIZE_MIN):
     out = pd.DataFrame(index=df.index)
     for tag in ("d", "w", "m"):
         lv = res[tag].reindex(df.index, method="ffill") if tag != "d" else res[tag]
-        for col in ("level", "sell_range", "sell_low", "brk_low"):
+        for col in ("level", "sell_range", "sell_low", "brk_low", "stop_cur"):
             out[f"{tag}_{col}"] = lv[col].astype(float).values
         for col in ("pos", "pos_ns", "flip"):
             out[f"{tag}_{col}"] = lv[col].fillna(False).astype(bool).values
@@ -110,14 +115,21 @@ def triple_state(df, body_min=BODY_MIN, size_min=SIZE_MIN):
 
 
 def current_levels(df, **kw):
-    """للماسح: آخر نقاط العودة والمسافة منها لكل إطار، حسب آخر شمعة مكتملة."""
+    """للماسح والخريطة: لكل إطار نقطة العودة والمسافة منها والأهداف (القمة + n × مدى الشمعة البيعية)
+    والوقف (قاع شمعة الاختراق، للإطار الإيجابي فقط)، وعدد الأطر الإيجابية."""
     st = triple_state(df, **kw)
     last = st.iloc[-1]
     px = float(df.close.iloc[-1])
     row = {"close": px, "agree_pos": int(last.agree_pos)}
     for tag in ("d", "w", "m"):
         lv = last[f"{tag}_level"]
-        row[f"{tag}_level"] = None if pd.isna(lv) else float(lv)
+        rg = last[f"{tag}_sell_range"]
+        ok = not pd.isna(lv)
+        row[f"{tag}_level"] = float(lv) if ok else None
         row[f"{tag}_pos"] = bool(last[f"{tag}_pos"])
-        row[f"{tag}_dist_pct"] = None if pd.isna(lv) else (float(lv) / px - 1) * 100
+        row[f"{tag}_dist_pct"] = (float(lv) / px - 1) * 100 if ok else None
+        row[f"{tag}_range"] = float(rg) if ok and not pd.isna(rg) else None
+        stp = last[f"{tag}_stop_cur"]
+        row[f"{tag}_stop"] = float(stp) if ok and not pd.isna(stp) else None
+        row[f"{tag}_targets"] = [round(float(lv) + n * float(rg), 2) for n in (1, 2, 3)] if ok and not pd.isna(rg) else []
     return row

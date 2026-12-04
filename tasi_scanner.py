@@ -29,6 +29,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import triple_power as TP
+
 DISCLAIMER = "هذا ليس توصية استثمارية"
 BACKTEST_WARNING = ("⚠️ الاختبار التاريخي (250 سهمًا، 2017–2026): الاختراق ربح بين 2019 و2021 (أرباح 2020 وحدها نحو 60% من الإجمالي)، "
                     "وخسر منذ 2023 (PF 0.76) وفي 2024 و2025 و2026 تحديدًا. استخدم القوائم كمرشّح لقرارك بعد قراءة الشارت، لا كإشارة كافية، ولا ترفع حجم الصفقة.")
@@ -225,6 +227,57 @@ def fund_text(f):
     if v["de"] is not None and v["de"] > 2:
         flags.append("⚠️ديون عالية")
     return " ".join(parts) + (" " + " ".join(flags) if flags else "")
+
+
+def tp_info(df):
+    """القوة الرقمية الثلاثية (معلومة فقط): نقاط العودة اليومية/الأسبوعية/الشهرية والأهداف والوقف."""
+    try:
+        if len(df) < 120:
+            return None
+        return TP.current_levels(df)
+    except Exception as e:  # noqa
+        print(f"  تعذر حساب القوة الثلاثية: {e}", file=sys.stderr)
+        return None
+
+
+def tp_fields(tp):
+    """حقول التسجيل في السجل الحي."""
+    if not tp:
+        return {}
+    wd = tp.get("w_dist_pct")
+    return dict(tp_n=tp["agree_pos"], tp_d=int(tp["d_pos"]), tp_w=int(tp["w_pos"]), tp_m=int(tp["m_pos"]),
+                tp_w_dist=None if wd is None else round(wd, 1))
+
+
+def tp_lines(tp):
+    """أسطر عرض مختصرة: التوافق ثم نقطة العودة والدخول والأهداف والوقف لكل إطار أكبر (أسبوعي ثم شهري)."""
+    if not tp:
+        return []
+    em = lambda b: "✅" if b else "❌"
+    out = [f"🔺 قوة رقمية {tp['agree_pos']}/3: يومي {em(tp['d_pos'])} أسبوعي {em(tp['w_pos'])} شهري {em(tp['m_pos'])}"]
+    for tag, nm in (("w", "الأسبوعي"), ("m", "الشهري")):
+        lv = tp.get(f"{tag}_level")
+        if lv is None:
+            continue
+        tg = tp.get(f"{tag}_targets") or []
+        tgt = "/".join(fmt(x) for x in tg)
+        if tp[f"{tag}_pos"]:
+            nxt = [x for x in tg if x > tp["close"]]
+            stp = tp.get(f"{tag}_stop")
+            out.append(f"   {nm} إيجابي (اخترق {fmt(lv)}): خروج الإطار عند وقف {fmt(stp) if stp else '-'}"
+                       + (f" | أهداف تالية {'/'.join(fmt(x) for x in nxt)}" if nxt else " | تجاوز الأهداف الثلاثة"))
+        else:
+            d = tp[f"{tag}_dist_pct"]
+            where = (f"{d:+.1f}% فوق السعر" if d > 0 else "السعر فوقها لكن الإغلاق لم يتأكد")
+            out.append(f"   عودة {nm} عند {fmt(lv)} ({where}): دخول بعد إغلاق {nm} فوقها، أهداف {tgt}، وقف قاع شمعة الاختراق")
+    return out
+
+
+def tp_html(tp):
+    if not tp:
+        return Raw("-")
+    lines = [html.escape(x.strip()) for x in tp_lines(tp)]
+    return Raw("<br>".join(lines))
 
 
 def fetch_tv_index():
@@ -470,7 +523,7 @@ EXTRA_STRATS = ("اختراق 55 يوم (اتجاه طويل)", "تصحيح دا
 # سجل الإشارات الحي: يسجل كل إشارة ويقيس نتيجتها بعد 5 و10 و20 شمعة (بوحدة R)
 # ----------------------------------------------------------------------------
 LOG_COLS = ["date", "sym", "name", "strategy", "status", "score", "grade", "close", "entry_cap", "stop", "r5", "r10", "r20",
-            "roe", "de", "nm", "rev_g", "eps_g", "pe", "fcf_m", "cur", "eps"]
+            "roe", "de", "nm", "rev_g", "eps_g", "pe", "fcf_m", "cur", "eps", "tp_n", "tp_d", "tp_w", "tp_m", "tp_w_dist"]
 
 
 def update_signal_log(path, signals, data, date):
@@ -494,10 +547,13 @@ def update_signal_log(path, signals, data, date):
             if s_.get("fund") and log.loc[m, "roe"].isna().all() and log.loc[m, "eps"].isna().all():
                 for k, v in fund_fields(s_["fund"]).items():
                     log.loc[m, k] = v
+            if s_.get("tp") and log.loc[m, "tp_n"].isna().all():
+                for k, v in tp_fields(s_["tp"]).items():
+                    log.loc[m, k] = v
             continue
         new.append(dict(date=str(date), sym=s_["sym"], name=s_["name"], strategy=strat, status=s_["status"], score=s_["score"],
                         grade=s_["grade"], close=round(s_["close"], 2), entry_cap=s_["entry_cap"], stop=s_["stop"],
-                        **fund_fields(s_.get("fund"))))
+                        **fund_fields(s_.get("fund")), **tp_fields(s_.get("tp"))))
     if new:
         log = pd.concat([log, pd.DataFrame(new)], ignore_index=True)
     # حساب النتائج للصفوف الناضجة
@@ -631,6 +687,7 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
                  f"| حجم×{fmt(s['rel_vol'], 1)} | مقاومة {s['resistance']} {fmt(s['resistance_lvl'])}")
         if s.get("fund"):
             L.append(f"   📋 {fund_text(s['fund'])}")
+        L.extend(tp_lines(s.get("tp")))
     L.append("")
     L.append("— قريبة من الاختراق (أوامر شرطية) —")
     if not near:
@@ -638,6 +695,7 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
     for s in near:
         L.append(f"{EMOJI[s['grade']]} {s['score']} | {s['sym']} {s['name']}: إغلاق {fmt(s['close'])} | تفعيل فوق {fmt(s['trigger'])} (سعر أقصى {fmt(s['entry_cap'])}) "
                  f"| وقف {fmt(s['stop'])} | {s['qty']} سهم | يلزم حجم > {s['need_vol']:,}")
+        L.extend(tp_lines(s.get("tp")))
     L.append("")
     L.append("")
     L.append("— استراتيجيات إضافية قيد الاختبار الحي (فرص فقط إذا كان السوق فوق SMA50) —")
@@ -648,7 +706,10 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
                  f"| وقف {fmt(s_['stop'])} ({fmt(s_['risk_pct'], 1)}%) | {s_['qty']} سهم ({s_['size_note']}) | {s_['exit_rule']}")
         if s_.get("fund"):
             L.append(f"   📋 {fund_text(s_['fund'])}")
+        L.extend(tp_lines(s_.get("tp")))
     L.append("")
+    L.append("🔺 القوة الرقمية الثلاثية معلومة فقط (إعادة بناء مستنتجة لمنهجية مدرسة القوة الرقمية؛ اختبارها التاريخي لم يُظهر أفضلية منذ 2023). "
+             "عودة الإطار = إغلاق فوق قمة آخر شمعة بيعية معتمدة، والأهداف = تلك القمة + 1× و2× و3× مدى الشمعة.")
     L.append("📋 البيانات المالية معلومة فقط (TTM الحالية) ولا تدخل في الدرجة؛ تُسجَّل مع الإشارات لتقييمها لاحقًا.")
     L.append("التقييم: 🟢 قوي (70+)  🟠 متوسط (45–69)  🔴 ضعيف (أقل من 45) — الأقوى أولًا")
     L.append("تذكير: لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف.")
@@ -687,27 +748,27 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_ht
     sig_rows = [[s["score"], tv_link(s["sym"]), s["name"], s["status"], fmt(s["close"]), fmt(s["entry_cap"]), fmt(s["stop"]),
                  f"{fmt(s['risk_pct'], 1)}%", s["qty"], fmt(s["risk_sar"], 0), s["size_note"],
                  fmt(s["rel_vol"], 1), f"{s['resistance']} {fmt(s['resistance_lvl'])}",
-                 "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1), fund_text(s.get("fund")) or "-"] for s in signals]
+                 "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1), fund_text(s.get("fund")) or "-", tp_html(s.get("tp"))] for s in signals]
     near_rows = [[s["score"], tv_link(s["sym"]), s["name"], fmt(s["close"]), f"{fmt(s['dist_pct'], 1)}%", fmt(s["trigger"]),
                   fmt(s["entry_cap"]), fmt(s["stop"]), s["qty"], fmt(s["risk_sar"], 0), f"{s['need_vol']:,}",
-                  fund_text(s.get("fund")) or "-"]
+                  fund_text(s.get("fund")) or "-", tp_html(s.get("tp"))]
                  for s in near]
     pos_tbl = [[tv_link(r["sym"]), fmt(r.get("entry")), fmt(r.get("stop")), r.get("qty", ""), fmt(r.get("close")),
                 fmt(r.get("sma20")), fmt(r.get("r"), 1), fmt(r.get("pnl"), 0), r["action"]] for r in pos_rows]
 
     sig2_rows = [[s_["strategy"], tv_link(s_["sym"]), s_["name"], fmt(s_["close"]), fmt(s_["entry_cap"]), fmt(s_["stop"]),
                   f"{fmt(s_['risk_pct'], 1)}%", s_["qty"], fmt(s_["risk_sar"], 0), s_["size_note"], s_["exit_rule"],
-                  fund_text(s_.get("fund")) or "-"]
+                  fund_text(s_.get("fund")) or "-", tp_html(s_.get("tp"))]
                  for s_ in (signals2 or [])]
     gate = bool(mkt) and not mkt["above"]
     lists_html = f"""<div class="banner muted">🟢 قوي (70+) &nbsp; 🟠 متوسط (45–69) &nbsp; 🔴 ضعيف (أقل من 45) — مرتبة من الأقوى. التقييم من 100: حجم التداول، الاتجاه الأسبوعي، قرب الوقف، المجال قبل المقاومة، حداثة الإشارة، حالة السوق.</div>
 <h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>
-{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة","المالية (معلومة فقط)"], sig_rows, sig_cls)}
+{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)"], sig_rows, sig_cls)}
 <h2>قريبة من الاختراق (أوامر شرطية)</h2>
-{table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد","المالية (معلومة فقط)"], near_rows, near_cls)}
+{table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)"], near_rows, near_cls)}
 <h2>استراتيجيات إضافية قيد الاختبار الحي (اختراق 55 يومًا، وتصحيح داخل اتجاه صاعد)</h2>
 <p class='muted'>أفضل أداءً في الاختبار التاريخي حين يكون السوق فوق SMA50، لكنها لم تُختبر حيًا بعد. حجمها صغير حتى تثبت نفسها.</p>
-{table(["الاستراتيجية","الرمز","الشركة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","الخروج","المالية (معلومة فقط)"], sig2_rows)}"""
+{table(["الاستراتيجية","الرمز","الشركة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","الخروج","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)"], sig2_rows)}"""
     if gate:
         lists_html = ('<div class="banner bad big">🚫 لا تداول اليوم: المؤشر العام تحت SMA50. حسب الاختبار التاريخي هذا النوع من الأسواق تخسر فيه استراتيجيات الاتجاه أو تتعادل.</div>'
                       '<details><summary>عرض القوائم للاطلاع فقط (ليست فرصًا)</summary>' + lists_html + '</details>')
@@ -811,7 +872,7 @@ def main(argv=None):
         data = load_csv_dir(cfg.csv_dir, tickers + pos_syms)
         idx = load_csv_dir(cfg.csv_dir, ["TASI"]).get("TASI")
     else:
-        data = fetch_yahoo([t for t in need if t != "^TASI"])
+        data = fetch_yahoo([t for t in need if t != "^TASI"], period="5y")
         idx = None
         tv_mkt = fetch_tv_index()
         if tv_mkt is None:
@@ -869,6 +930,8 @@ def main(argv=None):
         fund = fetch_tv_fundamentals([x["sym"] for x in signals + near + signals2])
         for x in signals + near + signals2:
             x["fund"] = fund.get(x["sym"])
+    for x in signals + near + signals2:
+        x["tp"] = tp_info(data[x["sym"]])
     log_html = ""
     if cfg.log:
         log_df = update_signal_log(cfg.log, signals + signals2, data, date)
@@ -899,8 +962,8 @@ def main(argv=None):
     (out_dir / f"{date}.txt").write_text(saved_text, encoding="utf-8")
     (out_dir / f"{date}.html").write_text(saved_page, encoding="utf-8")
     (out_dir / "index.html").write_text(saved_page, encoding="utf-8")
-    rows = [dict({k: v for k, v in s.items() if k != "fund"}, list="signal") for s in signals] + \
-           [dict({k: v for k, v in s.items() if k != "fund"}, list="near") for s in near]
+    rows = [dict({k: v for k, v in s.items() if k not in ("fund", "tp")}, list="signal") for s in signals] + \
+           [dict({k: v for k, v in s.items() if k not in ("fund", "tp")}, list="near") for s in near]
     if rows:
         pd.DataFrame(rows).to_csv(out_dir / f"{date}.csv", index=False, encoding="utf-8-sig")
 
