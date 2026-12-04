@@ -95,6 +95,23 @@ def main(argv=None):
         rows.append(dict(strategy=name, scope="2025-2026", **st_(g[g.year >= 2025].r)))
     print("\n=== المقارنة (n=عدد الصفقات, win=% الرابحة, avgR, PF, totR) ===")
     print(pd.DataFrame(rows).to_string(index=False))
+    def robust(r):
+        r = pd.Series(r)
+        if len(r) == 0:
+            return dict(n=0, medR=np.nan, PFcap=np.nan, PFex=np.nan)
+        cl = r.clip(-3, 8)
+        def pf(x):
+            gp, gl = x[x > 0].sum(), -x[x < 0].sum()
+            return round(gp / gl, 2) if gl > 0 else np.nan
+        k = max(1, int(len(r) * 0.01))
+        ex = r.sort_values().iloc[:-k]
+        return dict(n=len(r), medR=round(r.median(), 3), PFcap=pf(cl), PFex=pf(ex))
+    print("\n=== مقاييس متينة (R مقصوص عند -3..+8 وPF بدون أعلى 1% من الصفقات) ===")
+    rows = []
+    for name, g in tr.groupby("strategy"):
+        for lab, sub in (("تدريب", g[g.year <= 2022]), ("حكم 2023+", g[g.year >= 2023]), ("2025-2026", g[g.year >= 2025])):
+            rows.append(dict(strategy=name, scope=lab, **robust(sub.r)))
+    print(pd.DataFrame(rows).to_string(index=False))
     print("\n=== PF حسب السنة ===")
     yr = {}
     for (name, y), g in tr.groupby(["strategy", "year"]):
