@@ -1,0 +1,19 @@
+name: اختبار السوق الأمريكي (S&P 500)
+on: workflow_dispatch
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt lxml
+      - run: python backtest_us.py --max-stop-pct 8 --out us_8.csv
+      - run: python backtest_us.py --max-stop-pct 12 --out us_12.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: us-trades
+          path: us_*.csv
