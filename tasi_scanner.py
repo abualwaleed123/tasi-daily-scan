@@ -717,6 +717,43 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
     return "\n".join(L)
 
 
+def build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left):
+    """رسالة تيليجرام مختصرة: إشارات دخول مؤكدة + إشارات خروج لصفقاتك فقط."""
+    L = [f"📊 {date}"]
+    gate = bool(mkt) and not mkt["above"]
+    if mkt:
+        L.append(f"المؤشر {fmt(mkt['close'], 0)} " + ("فوق" if mkt["above"] else "تحت") + f" SMA50 ({fmt(mkt['sma50'], 0)})")
+    L.append(f"صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} | مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال")
+    L.append("")
+    L.append("🔻 الخروج")
+    exits = [r for r in pos_rows if "close" in r and not r["action"].startswith("🟢")]
+    holds = [r for r in pos_rows if "close" in r and r["action"].startswith("🟢")]
+    if not pos_rows:
+        L.append("لا صفقات مسجّلة.")
+    elif not exits:
+        L.append("لا إشارة خروج.")
+    for r in exits:
+        L.append(f"{r['sym']}: {r['action']} | إغلاق {fmt(r['close'])} | {fmt(r['r'], 1)}R")
+    for r in holds:
+        L.append(f"{r['sym']}: 🟢 استمر | إغلاق {fmt(r['close'])} | {fmt(r['r'], 1)}R | وقف {fmt(r['stop'])}")
+    L.append("")
+    L.append("🔺 الدخول")
+    if gate:
+        L.append("🚫 لا دخول: المؤشر العام تحت SMA50.")
+    elif slots <= 0:
+        L.append("🚫 لا دخول: بلغت الحد الأقصى للصفقات المفتوحة.")
+    elif not signals:
+        L.append("لا إشارة دخول اليوم.")
+    else:
+        for s in signals[:3]:
+            L.append(f"{EMOJI[s['grade']]} {s['sym']} {s['name']}: دخول غدًا بسعر أقصى {fmt(s['entry_cap'])} | وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) "
+                     f"| {s['qty']} سهم ({s['size_note']}) | مخاطرة {fmt(s['risk_sar'], 0)}")
+    L.append("")
+    L.append("لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف.")
+    L.append(DISCLAIMER)
+    return "\n".join(L)
+
+
 class Raw(str):
     """نص HTML لا يُهرَّب."""
 
@@ -846,6 +883,7 @@ def main(argv=None):
     ap.add_argument("--public", action="store_true",
                     help="للنشر العام: لا تُحفظ صفقاتك المفتوحة في ملفات التقرير (تبقى في رسالة تيليجرام)")
     ap.add_argument("--open", action="store_true", help="افتح التقرير في المتصفح")
+    ap.add_argument("--full-telegram", action="store_true", help="أرسل التقرير الكامل بدل الرسالة المختصرة")
     cfg = ap.parse_args(argv)
 
     try:
@@ -968,7 +1006,13 @@ def main(argv=None):
         pd.DataFrame(rows).to_csv(out_dir / f"{date}.csv", index=False, encoding="utf-8-sig")
 
     print(text)
-    send_telegram(text)
+    if cfg.full_telegram:
+        send_telegram(text)
+    else:
+        tg = build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left)
+        if stale:
+            tg = stale + "\n\n" + tg
+        send_telegram(tg)
     if cfg.open:
         import webbrowser
         webbrowser.open((out_dir / f"{date}.html").resolve().as_uri())
