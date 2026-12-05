@@ -833,9 +833,11 @@ th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:
 tr.strong td{{background:#d7f0dd}} tr.mid td{{background:#fff0d6}} tr.weak td{{background:#fbdcd8}}
 .ok{{background:#e6f4ea}} .bad{{background:#fdecea}} .muted{{color:#888}}
 .foot{{margin-top:30px;color:#666;font-size:12px}}
+.runbtn{{display:inline-block;background:#1a7f37;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;font-size:14px}}
 .big{{font-size:17px;font-weight:bold}} summary{{cursor:pointer;margin:10px 0;color:#555}}
 </style></head><body>
 <h1>📊 مسح تداول — {date}</h1>
+<p><a class="runbtn" href="https://github.com/abualwaleed123/tasi-daily-scan/actions/workflows/scan.yml" target="_blank">▶ تشغيل المسح الآن (يفتح GitHub: اضغط Run workflow ثم انتظر دقيقتين وحدّث هذه الصفحة)</a></p>
 <div class="banner bad">{e(BACKTEST_WARNING)}</div>
 <div class="banner {cls}">{e(mtxt)}</div>
 <div class="banner muted">الحدود: صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} — مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال</div>
