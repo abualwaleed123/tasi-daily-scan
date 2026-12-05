@@ -48,13 +48,15 @@ def main():
     print("بدون بيانات:", miss)
     if idx is not None and len(idx):
         data["^TASI"] = idx
-    grid = [(b, s) for b in (0.45, 0.5, 0.55) for s in (0.0, 0.015, 0.02, 0.03)]
+    grid = [(b, s) for b in (0.5,) for s in (0.0, 0.01, 0.015, 0.017, 0.018, 0.019, 0.0198, 0.02, 0.025)]
     rows = []
     for b, s in grid:
         m = sum(ok(last_level(data[t], "M", "2026-12-02", b, s), v) for t, v in MONTHLY.items() if t in data)
         w1 = sum(ok(last_level(data[t], "W", "2026-11-19", b, s), v) for t, v in WEEKLY.items() if t in data)
         w2 = sum(ok(last_level(data[t], "W", "2026-11-26", b, s), v) for t, v in WEEKLY.items() if t in data)
-        tw = int("^TASI" in data and ok(last_level(data["^TASI"], "W", "2026-11-26", b, s), TASI_WEEKLY))
+        o_, h_, l_, c_ = 10050.13, 10069.03, 9872.48, 9923.65
+        rg_ = h_ - l_
+        tw = int((c_ < o_) and ((o_ - c_) / rg_ > b) and (rg_ >= s * c_))
         rows.append(dict(body=b, size=s, monthly=f"{m}/{len(MONTHLY)}", weekly_to_1119=f"{w1}/{len(WEEKLY)}",
                          weekly_to_1126=f"{w2}/{len(WEEKLY)}", tasi=tw, total=m + max(w1, w2) + tw))
     res = pd.DataFrame(rows).sort_values("total", ascending=False)
