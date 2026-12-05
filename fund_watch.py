@@ -10,7 +10,7 @@ import triple_power as TP
 
 HOLD = {
     "1120.SR": "الراجحي", "7010.SR": "STC", "2222.SR": "أرامكو", "2170.SR": "اللجين",
-    "ADNOCDIST.AE": "أدنوك للتوزيع", "ALEFEDT.AE": "ألف للتعليم", "EMAAR.DU": "إعمار",
+    "ADNOCDIST.AD": "أدنوك للتوزيع", "ALEFEDT.AD": "ألف للتعليم", "EMAAR.AE": "إعمار",
 }
 
 
