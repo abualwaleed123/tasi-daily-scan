@@ -250,27 +250,11 @@ def tp_fields(tp):
 
 
 def tp_lines(tp):
-    """أسطر عرض مختصرة: التوافق ثم نقطة العودة والدخول والأهداف والوقف لكل إطار أكبر (أسبوعي ثم شهري)."""
+    """سطر واحد: صح/خطأ لكل إطار (يومي، أسبوعي، شهري) بلا أرقام."""
     if not tp:
         return []
     em = lambda b: "✅" if b else "❌"
-    out = [f"🔺 قوة رقمية {tp['agree_pos']}/3: يومي {em(tp['d_pos'])} أسبوعي {em(tp['w_pos'])} شهري {em(tp['m_pos'])}"]
-    for tag, nm in (("w", "الأسبوعي"), ("m", "الشهري")):
-        lv = tp.get(f"{tag}_level")
-        if lv is None:
-            continue
-        tg = tp.get(f"{tag}_targets") or []
-        tgt = "/".join(fmt(x) for x in tg)
-        if tp[f"{tag}_pos"]:
-            nxt = [x for x in tg if x > tp["close"]]
-            stp = tp.get(f"{tag}_stop")
-            out.append(f"   {nm} إيجابي (اخترق {fmt(lv)}): خروج الإطار عند وقف {fmt(stp) if stp else '-'}"
-                       + (f" | أهداف تالية {'/'.join(fmt(x) for x in nxt)}" if nxt else " | تجاوز الأهداف الثلاثة"))
-        else:
-            d = tp[f"{tag}_dist_pct"]
-            where = (f"{d:+.1f}% فوق السعر" if d > 0 else "السعر فوقها لكن الإغلاق لم يتأكد")
-            out.append(f"   عودة {nm} عند {fmt(lv)} ({where}): دخول بعد إغلاق {nm} فوقها، أهداف {tgt}، وقف قاع شمعة الاختراق")
-    return out
+    return [f"🔺 القوة الرقمية: يومي {em(tp['d_pos'])} أسبوعي {em(tp['w_pos'])} شهري {em(tp['m_pos'])}"]
 
 
 def tp_html(tp):
