@@ -392,6 +392,18 @@ def resistance_info(df, entry):
     return name, float(v)
 
 
+def had_squeeze(df):
+    """انضغاط بولينجر خلال آخر 10 أيام قبل اليوم: عرض النطاق في أدنى 20% من آخر 120 يومًا (معلومة فقط)."""
+    try:
+        c = df.close
+        mid = c.rolling(20).mean()
+        bw = (4 * c.rolling(20).std()) / mid
+        sq = bw <= bw.rolling(120).quantile(0.20)
+        return bool(sq.shift(1).rolling(10).max().fillna(0).iloc[-1])
+    except Exception:
+        return None
+
+
 def analyze(sym, name_arg, raw, cfg):
     if len(raw) < 120:
         return None
@@ -426,7 +438,7 @@ def analyze(sym, name_arg, raw, cfg):
                 rel_vol=float(last.volume / last.vavg20),
                 resistance=rname, resistance_lvl=rlevel, rr_to_res=rr,
                 sma20=float(last.sma20), exit_rule=f"إغلاق تحت SMA20 ({fmt(last.sma20)}) أو الوقف أو 40 يوم",
-                alert_up=round_up(close), alert_stop=stop,
+                alert_up=round_up(close), alert_stop=stop, squeeze=had_squeeze(df),
             ))
 
     # ---- 2) قريب من الاختراق (لم تتحقق الإشارة اليوم) ----
@@ -553,7 +565,7 @@ def update_signal_log(path, signals, data, date):
             continue
         new.append(dict(date=str(date), sym=s_["sym"], name=s_["name"], strategy=strat, status=s_["status"], score=s_["score"],
                         grade=s_["grade"], close=round(s_["close"], 2), entry_cap=s_["entry_cap"], stop=s_["stop"],
-                        **fund_fields(s_.get("fund")), **tp_fields(s_.get("tp"))))
+                        **fund_fields(s_.get("fund")), **tp_fields(s_.get("tp")), squeeze=s_.get("squeeze")))
     if new:
         log = pd.concat([log, pd.DataFrame(new)], ignore_index=True)
     # حساب النتائج للصفوف الناضجة
@@ -785,7 +797,8 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_ht
     sig_rows = [[s["score"], tv_link(s["sym"]), s["name"], s["status"], fmt(s["close"]), fmt(s["entry_cap"]), fmt(s["stop"]),
                  f"{fmt(s['risk_pct'], 1)}%", s["qty"], fmt(s["risk_sar"], 0), s["size_note"],
                  fmt(s["rel_vol"], 1), f"{s['resistance']} {fmt(s['resistance_lvl'])}",
-                 "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1), fund_text(s.get("fund")) or "-", tp_html(s.get("tp"))] for s in signals]
+                 "-" if s["rr_to_res"] is None else fmt(s["rr_to_res"], 1), fund_text(s.get("fund")) or "-", tp_html(s.get("tp")),
+                 {True: "✅ بعد انضغاط", False: "بدون انضغاط"}.get(s.get("squeeze"), "-")] for s in signals]
     near_rows = [[s["score"], tv_link(s["sym"]), s["name"], fmt(s["close"]), f"{fmt(s['dist_pct'], 1)}%", fmt(s["trigger"]),
                   fmt(s["entry_cap"]), fmt(s["stop"]), s["qty"], fmt(s["risk_sar"], 0), f"{s['need_vol']:,}",
                   fund_text(s.get("fund")) or "-", tp_html(s.get("tp"))]
@@ -800,7 +813,7 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_ht
     gate = bool(mkt) and not mkt["above"]
     lists_html = f"""<div class="banner muted">🟢 قوي (70+) &nbsp; 🟠 متوسط (45–69) &nbsp; 🔴 ضعيف (أقل من 45) — مرتبة من الأقوى. التقييم من 100: حجم التداول، الاتجاه الأسبوعي، قرب الوقف، المجال قبل المقاومة، حداثة الإشارة، حالة السوق.</div>
 <h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>
-{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)"], sig_rows, sig_cls)}
+{table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)","انضغاط بولينجر قبلها (معلومة فقط)"], sig_rows, sig_cls)}
 <h2>قريبة من الاختراق (أوامر شرطية)</h2>
 {table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)"], near_rows, near_cls)}
 <h2>استراتيجيات إضافية قيد الاختبار الحي (اختراق 55 يومًا، وتصحيح داخل اتجاه صاعد)</h2>
