@@ -206,27 +206,17 @@ def fund_fields(f):
 
 
 def fund_text(f):
-    """سطر مختصر للعرض (معلومة فقط)."""
+    """علامات فقط بلا أرقام (معلومة فقط): ✅ جيد، ❌ ضعيف، ➖ غير متاح.
+    ROE ≥ 10%، الديون/الملكية ≤ 1.5، هامش صافٍ ≥ 10%، نمو إيرادات > 0، P/E بين 0 و25، ربحية السهم موجبة."""
     if not f:
         return ""
     v = fund_fields(f)
-    parts = []
-    if v["roe"] is not None:
-        parts.append(f"ROE {v['roe']:.0f}%")
-    if v["de"] is not None:
-        parts.append(f"ديون {v['de']:.1f}×")
-    if v["nm"] is not None:
-        parts.append(f"هامش {v['nm']:.0f}%")
-    if v["rev_g"] is not None:
-        parts.append(f"إيرادات {v['rev_g']:+.0f}%")
-    if v["pe"] is not None:
-        parts.append(f"P/E {v['pe']:.1f}")
-    flags = []
-    if v["eps"] is not None and v["eps"] < 0:
-        flags.append("⚠️خاسرة")
-    if v["de"] is not None and v["de"] > 2:
-        flags.append("⚠️ديون عالية")
-    return " ".join(parts) + (" " + " ".join(flags) if flags else "")
+
+    def mk(x, ok):
+        return "➖" if x is None else ("✅" if ok(x) else "❌")
+    return (f"ربحية {mk(v['eps'], lambda x: x > 0)} ROE {mk(v['roe'], lambda x: x >= 10)} "
+            f"ديون {mk(v['de'], lambda x: x <= 1.5)} هامش {mk(v['nm'], lambda x: x >= 10)} "
+            f"نمو {mk(v['rev_g'], lambda x: x > 0)} تقييم {mk(v['pe'], lambda x: 0 < x <= 25)}")
 
 
 def tp_info(df):
