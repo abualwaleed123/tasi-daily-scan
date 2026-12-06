@@ -654,16 +654,7 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
     gate = bool(mkt) and not mkt["above"]
     if gate:
         L.append("🚫 لا تداول اليوم: المؤشر العام تحت SMA50 — القوائم التالية للاطلاع فقط وليست فرصًا.")
-    L.append(f"الحدود: صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} | مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال")
     L.append("")
-    if pos_rows:
-        L.append("— صفقاتك المفتوحة —")
-        for r in pos_rows:
-            if "close" in r:
-                L.append(f"{r['sym']}: إغلاق {fmt(r['close'])} | {fmt(r['r'], 1)}R | {fmt(r['pnl'], 0)} ريال | {r['action']}")
-            else:
-                L.append(f"{r['sym']}: {r['action']}")
-        L.append("")
     L.append("— إشارات اختراق مؤكدة —")
     if not signals:
         L.append("لا يوجد اليوم.")
@@ -709,25 +700,10 @@ def build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left):
     gate = bool(mkt) and not mkt["above"]
     if mkt:
         L.append(f"المؤشر {fmt(mkt['close'], 0)} " + ("فوق" if mkt["above"] else "تحت") + f" SMA50 ({fmt(mkt['sma50'], 0)})")
-    L.append(f"صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} | مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال")
-    L.append("")
-    L.append("🔻 الخروج")
-    exits = [r for r in pos_rows if "close" in r and not r["action"].startswith("🟢")]
-    holds = [r for r in pos_rows if "close" in r and r["action"].startswith("🟢")]
-    if not pos_rows:
-        L.append("لا صفقات مسجّلة.")
-    elif not exits:
-        L.append("لا إشارة خروج.")
-    for r in exits:
-        L.append(f"{r['sym']}: {r['action']} | إغلاق {fmt(r['close'])} | {fmt(r['r'], 1)}R")
-    for r in holds:
-        L.append(f"{r['sym']}: 🟢 استمر | إغلاق {fmt(r['close'])} | {fmt(r['r'], 1)}R | وقف {fmt(r['stop'])}")
     L.append("")
     L.append("🔺 الدخول")
     if gate:
         L.append("🚫 لا دخول: المؤشر العام تحت SMA50.")
-    elif slots <= 0:
-        L.append("🚫 لا دخول: بلغت الحد الأقصى للصفقات المفتوحة.")
     elif not signals:
         L.append("لا إشارة دخول اليوم.")
     else:
@@ -814,9 +790,6 @@ tr.strong td{{background:#d7f0dd}} tr.mid td{{background:#fff0d6}} tr.weak td{{b
 <p><a class="runbtn" href="https://github.com/abualwaleed123/tasi-daily-scan/actions/workflows/scan.yml" target="_blank">▶ تشغيل المسح الآن (يفتح GitHub: اضغط Run workflow ثم انتظر دقيقتين وحدّث هذه الصفحة)</a></p>
 <div class="banner bad">{e(BACKTEST_WARNING)}</div>
 <div class="banner {cls}">{e(mtxt)}</div>
-<div class="banner muted">الحدود: صفقات مفتوحة {cfg.max_open - slots}/{cfg.max_open} — مخاطرة متاحة ≈ {fmt(risk_left, 0)} ريال</div>
-<h2>صفقاتك المفتوحة</h2>
-{table(["الرمز","الدخول","الوقف","الكمية","الإغلاق","SMA20","R","الربح/الخسارة","الإجراء"], pos_tbl)}
 {lists_html}
 {log_html}
 <p class="foot">الدخول: لا تشترِ إن افتتح السهم فوق السعر الأقصى. الخروج: إغلاق يومي تحت SMA20 أو ضرب الوقف أو مرور 40 شمعة.<br>{DISCLAIMER}</p>
@@ -927,7 +900,7 @@ def main(argv=None):
     if not cfg.csv_dir and date < exp:
         stale = f"⚠️ بيانات Yahoo متأخرة: آخر تاريخ {date} والمتوقع {exp}. لا تعتمد على هذا التقرير، أعد التشغيل لاحقًا."
 
-    pos_rows = check_positions(pos, data, cfg) if len(pos) else []
+    pos_rows = []  # لا تُعرض الصفقات المفتوحة في التقرير بقرار المستخدم
     active = [r for r in pos_rows if "close" in r and r["action"].startswith("🟢")]
     open_risk = sum(r["open_risk"] for r in active)
     n_open = len(active)
