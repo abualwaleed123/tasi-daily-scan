@@ -12,3 +12,4 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python validate_v2.py
+      - run: python debug_v2.py
