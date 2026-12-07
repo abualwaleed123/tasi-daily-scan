@@ -27,7 +27,7 @@ BASE = "اختراق 20 يوم + حجم (الأساس)"
 
 
 def build_triple(d, cfg):
-    st = TP.triple_state(d)
+    st = TP.triple_state(d, model=getattr(cfg, "model", "v1"))
     turn_ok = d.turn > cfg.min_turnover
     out = {}
     exit_spec = ("below", d.sma20, 40)
@@ -38,6 +38,10 @@ def build_triple(d, cfg):
     wflip = st.w_flip & turn_ok
     out["أ-انقلاب"] = (wflip, st.w_brk_low, exit_spec)
     out["أ-انقلاب+شهري"] = (wflip & st.m_pos, st.w_brk_low, exit_spec)
+    if "d_ext" in st:
+        dext = st.d_ext & turn_ok
+        out["ي-امتداد"] = (dext, d.low, exit_spec)
+        out["ي-امتداد 2/3"] = (dext & (st.agree_pos >= 2), d.low, exit_spec)
     return out, st
 
 
@@ -52,6 +56,7 @@ def main(argv=None):
     ap.add_argument("--slip", type=float, default=0.01)
     ap.add_argument("--min-bars", type=int, default=300)
     ap.add_argument("--out", default="triple_trades.csv")
+    ap.add_argument("--model", default="v1", choices=["v1", "v2"])
     cfg = ap.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")

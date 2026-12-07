@@ -182,6 +182,8 @@ def triple_state(df, body_min=BODY_MIN, size_min=SIZE_MIN, model="v1"):
             out[f"{tag}_flip"] = ev.values
             bl = res[tag]["brk_low"].reindex(df.index)
             out[f"{tag}_brk_low"] = bl.values
+    if "ext" in res["d"]:
+        out["d_ext"] = res["d"]["ext"].values
     out["agree_pos"] = out[["d_pos", "w_pos", "m_pos"]].sum(axis=1)
     return out
 

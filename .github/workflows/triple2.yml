@@ -1,0 +1,20 @@
+name: اختبار القوة الرقمية v1 مقابل v2
+on: workflow_dispatch
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python backtest_triple.py --model v1 --max-stop-pct 8 --out triple_v1_8.csv
+      - run: python backtest_triple.py --model v2 --max-stop-pct 8 --out triple_v2_8.csv
+      - run: python backtest_triple.py --model v2 --max-stop-pct 12 --out triple_v2_12.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: triple-v2
+          path: triple_v*.csv
