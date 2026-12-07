@@ -88,15 +88,87 @@ def levels(bars, body_min=BODY_MIN, size_min=SIZE_MIN):
     return out
 
 
-def triple_state(df, body_min=BODY_MIN, size_min=SIZE_MIN):
+def levels_v2(bars, body_min=BODY_MIN, size_min=SIZE_MIN):
+    """النموذج المعدّل (v2) المستنتج من 17 حالة منشورة (ديسمبر 2026):
+      * الإطار الإيجابي يبقى إيجابيًا حتى إغلاق تحت وقفه (قاع شمعة الاختراق)، لا تقلبه شمعة بيعية جديدة وحدها.
+      * داخل الإطار الإيجابي: شمعة بيعية جديدة تصير «معلّقة»، وإغلاق فوق قمتها = امتداد (ext): الوقف والأهداف تنتقل لها.
+      * وهو سلبي: شمعة بيعية جديدة تستبدل نقطة العودة فقط إذا أغلقت تحت قاع الشمعة البيعية السابقة (قاع جديد).
+      * الأهداف السلبية = قاع شمعة آخر اختراق إيجابي - n × مداها (neg_low, neg_range).
+    الأعمدة نفس levels() مع: ext, pending_level, neg_low, neg_range."""
+    o, h, l, c = bars.open.values, bars.high.values, bars.low.values, bars.close.values
+    n = len(bars)
+    rng = h - l
+    with np.errstate(divide="ignore", invalid="ignore"):
+        body = np.where(rng > 0, (o - c) / rng, 0.0)
+    approved = (c < o) & (rng > 0) & (body > body_min) & (rng >= size_min * c)
+    nan = np.nan
+    cols = {k: np.full(n, nan) for k in ("level", "sell_range", "sell_low", "brk_low", "stop_cur",
+                                          "pending_level", "neg_low", "neg_range")}
+    pos = np.zeros(n, bool)
+    pos_ns = np.zeros(n, bool)
+    flip = np.zeros(n, bool)
+    ext = np.zeros(n, bool)
+    p = False
+    lv = rg = alow = nan          # نقطة العودة (وهو سلبي) أو الشمعة المعلّقة (وهو إيجابي)
+    t_lv = t_rg = t_low = nan     # الشمعة الفعلية لأهداف الإطار الإيجابي
+    stp = nan
+    bk_h = bk_l = nan
+    armed = False
+    for k in range(n):
+        if p:
+            if c[k] < stp:
+                p = False
+                stp = nan
+                armed = False
+                lv, rg, alow = nan, nan, nan
+                if approved[k]:
+                    lv, rg, alow = h[k], rng[k], l[k]
+            elif approved[k]:
+                lv, rg, alow = h[k], rng[k], l[k]
+                armed = True
+            elif armed and c[k] > lv:
+                ext[k] = True
+                stp = l[k]
+                bk_h, bk_l = h[k], l[k]
+                t_lv, t_rg, t_low = lv, rg, alow
+                armed = False
+        else:
+            if approved[k]:
+                if np.isnan(lv) or c[k] < alow:
+                    lv, rg, alow = h[k], rng[k], l[k]
+            elif not np.isnan(lv) and c[k] > lv:
+                p = True
+                flip[k] = True
+                stp = l[k]
+                bk_h, bk_l = h[k], l[k]
+                t_lv, t_rg, t_low = lv, rg, alow
+                armed = False
+        if p:
+            cols["level"][k], cols["sell_range"][k], cols["sell_low"][k] = t_lv, t_rg, t_low
+            cols["pending_level"][k] = lv if armed else nan
+        else:
+            cols["level"][k], cols["sell_range"][k], cols["sell_low"][k] = lv, rg, alow
+        cols["stop_cur"][k] = stp
+        cols["brk_low"][k] = l[k] if flip[k] else nan
+        cols["neg_low"][k] = bk_l
+        cols["neg_range"][k] = (bk_h - bk_l) if not np.isnan(bk_h) else nan
+        pos[k] = p
+        pos_ns[k] = (not np.isnan(cols["level"][k])) and c[k] > cols["level"][k]
+    out = pd.DataFrame({**cols, "pos": pos, "pos_ns": pos_ns, "flip": flip, "ext": ext, "approved": approved},
+                       index=bars.index)
+    return out
+
+
+def triple_state(df, body_min=BODY_MIN, size_min=SIZE_MIN, model="v1"):
     """يرجع جدولًا يوميًا (بنفس فهرس df) فيه حالة الأطر الثلاثة بدون استشراف المستقبل:
     كل إطار أكبر يظهر اعتبارًا من يوم اكتمال شمعته."""
+    lv_fn = levels_v2 if model == "v2" else levels
     res = {}
     bars_d = df[["open", "high", "low", "close", "volume"]]
-    res["d"] = levels(bars_d, body_min, size_min)
+    res["d"] = lv_fn(bars_d, body_min, size_min)
     for tag, rule in (("w", "W"), ("m", "M")):
         bars, _ = resample_complete(df, rule)
-        res[tag] = levels(bars, body_min, size_min)
+        res[tag] = lv_fn(bars, body_min, size_min)
     out = pd.DataFrame(index=df.index)
     for tag in ("d", "w", "m"):
         lv = res[tag].reindex(df.index, method="ffill") if tag != "d" else res[tag]
