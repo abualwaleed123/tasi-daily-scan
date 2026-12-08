@@ -88,7 +88,7 @@ def levels(bars, body_min=BODY_MIN, size_min=SIZE_MIN):
     return out
 
 
-def levels_v2(bars, body_min=BODY_MIN, size_min=SIZE_MIN):
+def levels_v2(bars, body_min=BODY_MIN, size_min=SIZE_MIN, keep_lv=False):
     """النموذج المعدّل (v2) المستنتج من 17 حالة منشورة (ديسمبر 2026):
       * الإطار الإيجابي يبقى إيجابيًا حتى إغلاق تحت وقفه (قاع شمعة الاختراق)، لا تقلبه شمعة بيعية جديدة وحدها.
       * داخل الإطار الإيجابي: شمعة بيعية جديدة تصير «معلّقة»، وإغلاق فوق قمتها = امتداد (ext): الوقف والأهداف تنتقل لها.
@@ -120,7 +120,8 @@ def levels_v2(bars, body_min=BODY_MIN, size_min=SIZE_MIN):
                 p = False
                 stp = nan
                 armed = False
-                lv, rg, alow = nan, nan, nan
+                if not keep_lv:
+                    lv, rg, alow = nan, nan, nan
                 if approved[k]:
                     lv, rg, alow = h[k], rng[k], l[k]
             elif approved[k]:

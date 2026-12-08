@@ -86,7 +86,7 @@ def close_enough(a, b):
 
 
 def evaluate(data, model, size, alt=False):
-    fn = TP.levels_v2 if model == "v2" else TP.levels
+    fn = {"v2": TP.levels_v2, "v2k": lambda b, bm, sz: TP.levels_v2(b, bm, sz, keep_lv=True)}.get(model, TP.levels)
     out = {}
     for (t, tf, kind, val) in CASES:
         if t not in data:
@@ -138,7 +138,7 @@ def main():
     kinds = ("neg", "lv", "sl", "negL", "negR")
     rows = []
     store = {}
-    for model in ("v1", "v2"):
+    for model in ("v1", "v2", "v2k"):
         for s in SIZES:
             r = evaluate(data, model, s)
             store[(model, s)] = r
