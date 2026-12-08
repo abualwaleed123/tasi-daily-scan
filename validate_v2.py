@@ -85,7 +85,7 @@ def close_enough(a, b):
     return a is not None and abs(a - b) <= max(0.011, 0.0006 * b)
 
 
-def evaluate(data, model, size):
+def evaluate(data, model, size, alt=False):
     fn = TP.levels_v2 if model == "v2" else TP.levels
     out = {}
     for (t, tf, kind, val) in CASES:
@@ -100,6 +100,10 @@ def evaluate(data, model, size):
                 if len(b) < 12:
                     continue
                 res = fn(b, 0.5, size)
+                if alt:
+                    res = res.copy()
+                    res['neg_low'] = res['sell_low']
+                    res['neg_range'] = res['sell_range']
                 if model == "v1":
                     # النموذج القديم لا يعرف neg_low/neg_range
                     for c_ in ("neg_low", "neg_range", "stop_cur"):
@@ -157,6 +161,19 @@ def main():
     for (t, tf, kk), (val, got, ok) in store[("v1", best[1])].items():
         if not ok:
             print(f"{t} {tf} {kk}: المنشور {val}  حسابي {None if got is None else round(got, 2)}  ✗")
+    print("\n=== بديل: أساس الأهداف السلبية = قاع ومدى الشمعة البيعية نفسها (بدل شمعة الاختراق) ===")
+    for sz in SIZES:
+        ra = evaluate(data, "v2", sz, alt=True)
+        rb = store[("v2", sz)]
+        for k in ("negL", "negR"):
+            ia = [v for (t, tf, kk), v in ra.items() if kk == k]
+            ib = [v for (t, tf, kk), v in rb.items() if kk == k]
+            print(f"size={sz} {k}: بديل {sum(1 for v in ia if v[2])}/{len(ia)}  الحالي {sum(1 for v in ib if v[2])}/{len(ib)}")
+    ra = evaluate(data, "v2", best[1], alt=True)
+    print("\nتفصيل البديل بحد", best[1])
+    for (t, tf, kk), (val, got, ok) in ra.items():
+        if kk in ("negL", "negR"):
+            print(f"{t} {tf} {kk}: المنشور {val}  البديل {None if got is None else round(got, 2)}  {'✓' if ok else '✗'}")
     return 0
 
 
