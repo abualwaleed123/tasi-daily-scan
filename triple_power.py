@@ -208,3 +208,42 @@ def current_levels(df, **kw):
         row[f"{tag}_stop"] = float(stp) if ok and not pd.isna(stp) else None
         row[f"{tag}_targets"] = [round(float(lv) + n * float(rg), 2) for n in (1, 2, 3)] if ok and not pd.isna(rg) else []
     return row
+
+
+def entry_signal(df, body_min=0.5, size_min=0.01, rr_min=1.5, risk_min=0.01, risk_max=0.08):
+    """إشارة «اختراق المستويات» عند آخر شمعة (للماسح): اختبار backtest_levels.py، الصيغة V4:
+      * انقلاب اليومي إلى إيجابي في آخر شمعة (إغلاق فوق قمة آخر شمعة بيعية معتمدة)،
+      * الأسبوعي إيجابي عند آخر شمعة أسبوعية مكتملة،
+      * مخاطرة بين 1% و8% من الإغلاق، والعائد إلى المخاطرة نحو الهدف +2 لا يقل عن 1.5.
+    الوقف = قاع شمعة الاختراق، الهدف = قمة الشمعة البيعية + 2 × مداها.
+    يرجع None إن لم تتحقق الشروط."""
+    if len(df) < 300:
+        return None
+    cols = ["open", "high", "low", "close"]
+    res_d = levels_v2(df[cols], body_min, size_min, keep_lv=True)
+    if not bool(res_d["flip"].iloc[-1]):
+        return None
+    wb, _ = resample_complete(df, "W")
+    if len(wb) < 12:
+        return None
+    res_w = levels_v2(wb[cols], body_min, size_min, keep_lv=True)
+    w_pos = res_w["pos"].reindex(df.index, method="ffill").fillna(False)
+    if not bool(w_pos.iloc[-1]):
+        return None
+    last = res_d.iloc[-1]
+    lv, rg, stp = float(last.level), float(last.sell_range), float(last.stop_cur)
+    if np.isnan(lv) or np.isnan(rg) or np.isnan(stp) or rg <= 0:
+        return None
+    close = float(df.close.iloc[-1])
+    risk = close - stp
+    if risk <= 0 or risk / close < risk_min or risk / close > risk_max:
+        return None
+    tgt = lv + 2 * rg
+    if tgt <= close:
+        return None
+    rr = (tgt - close) / risk
+    if rr < rr_min:
+        return None
+    e_max = (tgt + rr_min * stp) / (1 + rr_min)  # أعلى دخول يبقي العائد/المخاطرة >= rr_min
+    return dict(level=lv, range=rg, stop=stp, target=tgt, rr=rr, e_max=e_max, close=close,
+                lock_level=float(res_d.level.iloc[-1]))

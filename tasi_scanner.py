@@ -436,6 +436,21 @@ def analyze(sym, name_arg, raw, cfg):
                     need_vol=int(cfg.vol_mult * float(last.vavg20)),
                     rel_vol=float(last.volume / last.vavg20),
                 ))
+    # ---- 2ب) اختراق المستويات (القوة الرقمية): انقلاب يومي + أسبوعي إيجابي + عائد/مخاطرة >= 1.5 ----
+    try:
+        es = TP.entry_signal(df)
+        if es:
+            stop_t = round_down(es["stop"])
+            emax = round_down(es["e_max"])
+            qty, risk_sar = size_position(close, stop_t, cfg, False)
+            if qty > 0 and stop_t < close:
+                res.append(dict(
+                    kind="tpbreak", sym=sym, name=name, close=close, stop=stop_t,
+                    target=round_down(es["target"]), rr=es["rr"], e_max=emax,
+                    risk_pct=(close - stop_t) / close * 100, qty=qty, risk_sar=risk_sar,
+                    level=es["level"]))
+    except Exception as ex:  # noqa
+        print(f"  تعذر حساب اختراق المستويات لـ {sym}: {ex}", file=sys.stderr)
     # ---- 3) استراتيجيات إضافية قيد الاختبار الحي (تُعرض كفرص فقط إذا كان السوق فوق SMA50) ----
     try:
         import strategies as S
@@ -641,7 +656,23 @@ def market_state(idx_df):
                 date=idx_df.index[-1].date())
 
 
-def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signals2=None):
+TPB_NOTE = ("اختبار 10 سنوات (244 سهمًا): معامل الربح 1.17 (1.18 منذ 2023)، نسبة الربح نحو 33% وتتوالى الخسائر؛ "
+            "ميزة صغيرة وقائمة مرشحين فقط. الأسبوعي السلبي غير مدرج لأن الاختبار لم يجد فيه ميزة.")
+
+
+def tpb_text_lines(tpb):
+    L = ["— اختراق المستويات: يومي ✅ أسبوعي ✅ وعائد/مخاطرة ≥ 1.5 —"]
+    if not tpb:
+        L.append("لا يوجد اليوم.")
+    for s in (tpb or []):
+        L.append(f"✅ {s['sym']} {s['name']}: إغلاق {fmt(s['close'])} | دخول غدًا بحد أقصى {fmt(s['e_max'])} "
+                 f"| وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) | هدف {fmt(s['target'])} (عائد/مخاطرة {fmt(s['rr'], 1)}) "
+                 f"| {s['qty']} سهم مخاطرة {fmt(s['risk_sar'], 0)}")
+    L.append("خروج: الوقف أو الهدف أو 30 يومًا. لا تدخل إن افتتح السهم فوق الحد الأقصى. " + TPB_NOTE)
+    return L
+
+
+def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signals2=None, tpb=None):
     L = []
     L.append(f"📊 مسح تداول — {date}")
     L.append(BACKTEST_WARNING)
@@ -674,6 +705,7 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
                  f"| وقف {fmt(s['stop'])} | {s['qty']} سهم | يلزم حجم > {s['need_vol']:,}")
         L.extend(tp_lines(s.get("tp")))
     L.append("")
+    L.extend(tpb_text_lines(tpb))
     L.append("")
     L.append("— استراتيجيات إضافية قيد الاختبار الحي (فرص فقط إذا كان السوق فوق SMA50) —")
     if not signals2:
@@ -694,7 +726,7 @@ def build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signal
     return "\n".join(L)
 
 
-def build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left):
+def build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left, tpb=None):
     """رسالة تيليجرام مختصرة: إشارات دخول مؤكدة + إشارات خروج لصفقاتك فقط."""
     L = [f"📊 {date}"]
     gate = bool(mkt) and not mkt["above"]
@@ -711,7 +743,14 @@ def build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left):
             L.append(f"{EMOJI[s['grade']]} {s['sym']} {s['name']}: دخول غدًا بسعر أقصى {fmt(s['entry_cap'])} | وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) "
                      f"| {s['qty']} سهم ({s['size_note']}) | مخاطرة {fmt(s['risk_sar'], 0)}")
     L.append("")
-    L.append("لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف.")
+    L.append("🔺 اختراق المستويات (يومي ✅ أسبوعي ✅)")
+    if not tpb:
+        L.append("لا يوجد اليوم.")
+    for s in (tpb or [])[:3]:
+        L.append(f"✅ {s['sym']} {s['name']}: دخول غدًا بحد أقصى {fmt(s['e_max'])} | وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) "
+                 f"| هدف {fmt(s['target'])} | {s['qty']} سهم | مخاطرة {fmt(s['risk_sar'], 0)}")
+    L.append("")
+    L.append("لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف (وللمستويات: الوقف أو الهدف).")
     L.append(DISCLAIMER)
     return "\n".join(L)
 
@@ -724,7 +763,7 @@ def tv_link(sym):
     return Raw(f'<a href="https://www.tradingview.com/chart/?symbol=TADAWUL%3A{sym}" target="_blank" rel="noopener">{sym}</a>')
 
 
-def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html="", signals2=None):
+def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html="", signals2=None, tpb=None):
     e = html.escape
 
     def table(head, rows, classes=None):
@@ -760,6 +799,11 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_ht
                   f"{fmt(s_['risk_pct'], 1)}%", s_["qty"], fmt(s_["risk_sar"], 0), s_["size_note"], s_["exit_rule"],
                   fund_text(s_.get("fund")) or "-", tp_html(s_.get("tp"))]
                  for s_ in (signals2 or [])]
+    tpb_rows = [[tv_link(s_["sym"]), s_["name"], fmt(s_["close"]), fmt(s_["e_max"]), fmt(s_["stop"]), f"{fmt(s_['risk_pct'], 1)}%",
+                 fmt(s_["target"]), fmt(s_["rr"], 1), s_["qty"], fmt(s_["risk_sar"], 0)] for s_ in (tpb or [])]
+    tpb_html = f"""<h2>اختراق المستويات: يومي ✅ أسبوعي ✅ وعائد/مخاطرة ≥ 1.5</h2>
+<p class='muted'>{e(TPB_NOTE)} الخروج: الوقف أو الهدف أو 30 يومًا.</p>
+{table(["الرمز","الشركة","الإغلاق","أعلى دخول غدًا","الوقف","المخاطرة/سهم","الهدف (+2)","عائد/مخاطرة","الكمية","المخاطرة ر.س"], tpb_rows)}"""
     gate = bool(mkt) and not mkt["above"]
     lists_html = f"""<div class="banner muted">🟢 قوي (70+) &nbsp; 🟠 متوسط (45–69) &nbsp; 🔴 ضعيف (أقل من 45) — مرتبة من الأقوى. التقييم من 100: حجم التداول، الاتجاه الأسبوعي، قرب الوقف، المجال قبل المقاومة، حداثة الإشارة، حالة السوق.</div>
 <h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>
@@ -791,6 +835,7 @@ tr.strong td{{background:#d7f0dd}} tr.mid td{{background:#fff0d6}} tr.weak td{{b
 <div class="banner bad">{e(BACKTEST_WARNING)}</div>
 <div class="banner {cls}">{e(mtxt)}</div>
 {lists_html}
+{tpb_html}
 {log_html}
 <p class="foot">الدخول: لا تشترِ إن افتتح السهم فوق السعر الأقصى. الخروج: إغلاق يومي تحت SMA20 أو ضرب الوقف أو مرور 40 شمعة.<br>{DISCLAIMER}</p>
 </body></html>"""
@@ -907,7 +952,7 @@ def main(argv=None):
     slots = cfg.max_open - n_open
     risk_left = max(0.0, cfg.max_open_risk - open_risk)
 
-    signals, near, signals2 = [], [], []
+    signals, near, signals2, tpb = [], [], [], []
     for sym in tickers:
         if sym not in data or sym in pos_syms:
             continue
@@ -915,7 +960,7 @@ def main(argv=None):
         if not out:
             continue
         for o in out:
-            {"signal": signals, "near": near, "signal2": signals2}[o["kind"]].append(o)
+            {"signal": signals, "near": near, "signal2": signals2, "tpbreak": tpb}[o["kind"]].append(o)
 
     for x in signals:
         score_signal(x, mkt)
@@ -924,6 +969,8 @@ def main(argv=None):
     signals.sort(key=lambda x: -x["score"])
     near.sort(key=lambda x: -x["score"])
     signals2.sort(key=lambda x: (x["strategy"], x["risk_pct"]))
+    tpb.sort(key=lambda x: -x["rr"])
+    tpb = tpb[:cfg.top]
     signals, near, signals2 = signals[:cfg.top], near[:cfg.top], signals2[:cfg.top * 2]
 
     if not cfg.csv_dir and not cfg.no_tv:
@@ -936,8 +983,8 @@ def main(argv=None):
     if cfg.log:
         log_df = update_signal_log(cfg.log, signals + signals2, data, date)
         log_html = log_summary_html(log_df)
-    text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signals2)
-    page = build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html, signals2)
+    text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signals2, tpb)
+    page = build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html, signals2, tpb)
     if stale:
         text = stale + "\n\n" + text
         page = page.replace("<h1>", f'<div class="banner bad">{html.escape(stale)}</div><h1>', 1)
@@ -947,8 +994,8 @@ def main(argv=None):
         page = page.replace("<h1>", f'<div class="banner muted">{html.escape(note)}</div><h1>', 1)
 
     if cfg.public:
-        saved_text = build_text(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk, signals2)
-        saved_page = build_html(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk, log_html, signals2)
+        saved_text = build_text(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk, signals2, tpb)
+        saved_page = build_html(date, mkt, [], signals, near, cfg, cfg.max_open, cfg.max_open_risk, log_html, signals2, tpb)
         if stale:
             saved_text = stale + "\n\n" + saved_text
             saved_page = saved_page.replace("<h1>", f'<div class="banner bad">{html.escape(stale)}</div><h1>', 1)
@@ -971,7 +1018,7 @@ def main(argv=None):
     if cfg.full_telegram:
         send_telegram(text)
     else:
-        tg = build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left)
+        tg = build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left, tpb)
         if stale:
             tg = stale + "\n\n" + tg
         send_telegram(tg)
