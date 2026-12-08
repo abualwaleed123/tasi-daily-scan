@@ -1,0 +1,19 @@
+name: فحص أسهم بمستويات القوة الرقمية
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "رموز مفصولة بفواصل"
+        default: "4250,8300,2350"
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python check_levels.py "${{ github.event.inputs.tickers }}"
