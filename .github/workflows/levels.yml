@@ -1,0 +1,20 @@
+name: اختبار الدخول على المستويات (يومي)
+on: workflow_dispatch
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python backtest_levels.py --out levels_trades.csv | tee levels_report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: levels
+          path: |
+            levels_trades.csv
+            levels_report.txt
