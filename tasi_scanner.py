@@ -448,7 +448,7 @@ def analyze(sym, name_arg, raw, cfg):
                     kind="tpbreak", sym=sym, name=name, close=close, stop=stop_t,
                     target=round_down(es["target"]), rr=es["rr"], e_max=emax,
                     risk_pct=(close - stop_t) / close * 100, qty=qty, risk_sar=risk_sar,
-                    level=es["level"], strategy=TPB_STRAT, status="جديدة اليوم", score=None, grade="-",
+                    level=es["level"], macd_w=es["macd_w"], strategy=TPB_STRAT, status="جديدة اليوم", score=None, grade="-",
                     entry_cap=round_up(close * (1 + cfg.slip))))
     except Exception as ex:  # noqa
         print(f"  تعذر حساب اختراق المستويات لـ {sym}: {ex}", file=sys.stderr)
@@ -660,7 +660,8 @@ def market_state(idx_df):
 
 
 TPB_NOTE = ("اختبار 10 سنوات (244 سهمًا): معامل الربح 1.17 (1.18 منذ 2023)، نسبة الربح نحو 33% وتتوالى الخسائر؛ "
-            "ميزة صغيرة وقائمة مرشحين فقط. الأسبوعي السلبي غير مدرج لأن الاختبار لم يجد فيه ميزة.")
+            "ميزة صغيرة وقائمة مرشحين فقط. الأسبوعي السلبي غير مدرج لأن الاختبار لم يجد فيه ميزة. "
+            "الماكد الأسبوعي معلومة فقط: مع الماكد فوق الإشارة كان معامل الربح 1.29 منذ 2023 مقابل 1.18، لكنه أضعف قبل 2023، فلا يُستبعد به سهم.")
 
 
 def tpb_text_lines(tpb):
@@ -670,7 +671,7 @@ def tpb_text_lines(tpb):
     for s in (tpb or []):
         L.append(f"✅ {s['sym']} {s['name']}: إغلاق {fmt(s['close'])} | دخول غدًا بحد أقصى {fmt(s['e_max'])} "
                  f"| وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) | هدف {fmt(s['target'])} (عائد/مخاطرة {fmt(s['rr'], 1)}) "
-                 f"| {s['qty']} سهم مخاطرة {fmt(s['risk_sar'], 0)}")
+                 f"| {s['qty']} سهم مخاطرة {fmt(s['risk_sar'], 0)} | ماكد أسبوعي {'✅' if s.get('macd_w') else '❌'}")
     L.append("خروج: الوقف أو الهدف أو 30 يومًا. لا تدخل إن افتتح السهم فوق الحد الأقصى. " + TPB_NOTE)
     return L
 
@@ -751,7 +752,7 @@ def build_text_compact(date, mkt, pos_rows, signals, cfg, slots, risk_left, tpb=
         L.append("لا يوجد اليوم.")
     for s in (tpb or [])[:3]:
         L.append(f"✅ {s['sym']} {s['name']}: دخول غدًا بحد أقصى {fmt(s['e_max'])} | وقف {fmt(s['stop'])} ({fmt(s['risk_pct'], 1)}%) "
-                 f"| هدف {fmt(s['target'])} | {s['qty']} سهم | مخاطرة {fmt(s['risk_sar'], 0)}")
+                 f"| هدف {fmt(s['target'])} | {s['qty']} سهم | مخاطرة {fmt(s['risk_sar'], 0)} | ماكد أسبوعي {'✅' if s.get('macd_w') else '❌'}")
     L.append("")
     L.append("لا تدخل إن افتتح السهم فوق السعر الأقصى. الخروج بإغلاق تحت SMA20 أو الوقف (وللمستويات: الوقف أو الهدف).")
     L.append(DISCLAIMER)
@@ -803,10 +804,11 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_ht
                   fund_text(s_.get("fund")) or "-", tp_html(s_.get("tp"))]
                  for s_ in (signals2 or [])]
     tpb_rows = [[tv_link(s_["sym"]), s_["name"], fmt(s_["close"]), fmt(s_["e_max"]), fmt(s_["stop"]), f"{fmt(s_['risk_pct'], 1)}%",
-                 fmt(s_["target"]), fmt(s_["rr"], 1), s_["qty"], fmt(s_["risk_sar"], 0)] for s_ in (tpb or [])]
+                 fmt(s_["target"]), fmt(s_["rr"], 1), s_["qty"], fmt(s_["risk_sar"], 0),
+                 "✅" if s_.get("macd_w") else "❌"] for s_ in (tpb or [])]
     tpb_html = f"""<h2>اختراق المستويات: يومي ✅ أسبوعي ✅ وعائد/مخاطرة ≥ 1.5</h2>
 <p class='muted'>{e(TPB_NOTE)} الخروج: الوقف أو الهدف أو 30 يومًا.</p>
-{table(["الرمز","الشركة","الإغلاق","أعلى دخول غدًا","الوقف","المخاطرة/سهم","الهدف (+2)","عائد/مخاطرة","الكمية","المخاطرة ر.س"], tpb_rows)}"""
+{table(["الرمز","الشركة","الإغلاق","أعلى دخول غدًا","الوقف","المخاطرة/سهم","الهدف (+2)","عائد/مخاطرة","الكمية","المخاطرة ر.س","ماكد أسبوعي"], tpb_rows)}"""
     gate = bool(mkt) and not mkt["above"]
     lists_html = f"""<div class="banner muted">🟢 قوي (70+) &nbsp; 🟠 متوسط (45–69) &nbsp; 🔴 ضعيف (أقل من 45) — مرتبة من الأقوى. التقييم من 100: حجم التداول، الاتجاه الأسبوعي، قرب الوقف، المجال قبل المقاومة، حداثة الإشارة، حالة السوق.</div>
 <h2>إشارات اختراق مؤكدة (للدخول في الجلسة القادمة)</h2>

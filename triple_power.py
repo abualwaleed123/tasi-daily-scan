@@ -15,7 +15,7 @@
 import numpy as np
 import pandas as pd
 
-BODY_MIN = 0.5
+BODY_MIN = 0.55  # كما في مؤشر المدرسة TDP 2 (Min Body Ratio 0.55، الشرط >=)
 SIZE_MIN = 0.015  # أقل مدى للشمعة المعتمدة كنسبة من إغلاقها (خُفّض من 2% لأن شمعة تاسي 1.98% اعتمدتها المدرسة)
 
 
@@ -57,7 +57,7 @@ def levels(bars, body_min=BODY_MIN, size_min=SIZE_MIN):
     rng = h - l
     with np.errstate(divide="ignore", invalid="ignore"):
         body = np.where(rng > 0, (o - c) / rng, 0.0)
-    approved = (c < o) & (rng > 0) & (body > body_min) & (rng >= size_min * c)
+    approved = (c < o) & (rng > 0) & (body >= body_min) & (rng >= size_min * c)
     level = np.full(n, np.nan)
     sr = np.full(n, np.nan)
     sl = np.full(n, np.nan)
@@ -100,7 +100,7 @@ def levels_v2(bars, body_min=BODY_MIN, size_min=SIZE_MIN, keep_lv=False):
     rng = h - l
     with np.errstate(divide="ignore", invalid="ignore"):
         body = np.where(rng > 0, (o - c) / rng, 0.0)
-    approved = (c < o) & (rng > 0) & (body > body_min) & (rng >= size_min * c)
+    approved = (c < o) & (rng > 0) & (body >= body_min) & (rng >= size_min * c)
     nan = np.nan
     cols = {k: np.full(n, nan) for k in ("level", "sell_range", "sell_low", "brk_low", "stop_cur",
                                           "pending_level", "neg_low", "neg_range")}
@@ -210,7 +210,7 @@ def current_levels(df, **kw):
     return row
 
 
-def entry_signal(df, body_min=0.5, size_min=0.01, rr_min=1.5, risk_min=0.01, risk_max=0.08):
+def entry_signal(df, body_min=BODY_MIN, size_min=0.01, rr_min=1.5, risk_min=0.01, risk_max=0.08):
     """إشارة «اختراق المستويات» عند آخر شمعة (للماسح): اختبار backtest_levels.py، الصيغة V4:
       * انقلاب اليومي إلى إيجابي في آخر شمعة (إغلاق فوق قمة آخر شمعة بيعية معتمدة)،
       * الأسبوعي إيجابي عند آخر شمعة أسبوعية مكتملة،
@@ -245,5 +245,9 @@ def entry_signal(df, body_min=0.5, size_min=0.01, rr_min=1.5, risk_min=0.01, ris
     if rr < rr_min:
         return None
     e_max = (tgt + rr_min * stp) / (1 + rr_min)  # أعلى دخول يبقي العائد/المخاطرة >= rr_min
-    return dict(level=lv, range=rg, stop=stp, target=tgt, rr=rr, e_max=e_max, close=close,
+    # الماكد الأسبوعي (12,26,9) على الأسابيع المكتملة: معلومة فقط (✅ إذا الماكد فوق خط الإشارة)
+    ema = lambda s, n: s.ewm(span=n, adjust=False).mean()
+    mac = ema(wb.close, 12) - ema(wb.close, 26)
+    macd_w = bool(mac.iloc[-1] > ema(mac, 9).iloc[-1])
+    return dict(macd_w=macd_w, level=lv, range=rg, stop=stp, target=tgt, rr=rr, e_max=e_max, close=close,
                 lock_level=float(res_d.level.iloc[-1]))
