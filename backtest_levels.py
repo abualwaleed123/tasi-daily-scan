@@ -36,6 +36,7 @@ VARIANTS = {
     "V4 أسبوعي إيجابي فقط +2 وعائد>=1.5": ("t2", 1.5, "pos"),
     "V5 أسبوعي سلبي فقط بسقفه وعائد>=1.5": ("cap", 1.5, "neg"),
     "V6 سقف الأسبوعي بلا شرط عائد": ("cap", 0.0, None),
+    "V7 أسبوعي سلبي فقط +2 وعائد>=1.5": ("t2", 1.5, "neg"),
 }
 
 
@@ -201,7 +202,8 @@ def main(argv=None):
     groups = {"بلا دايفرجنس": ~(br.div_rsi | br.div_macd), "RSI": br.div_rsi, "MACD": br.div_macd,
               "أي منهما": br.div_rsi | br.div_macd, "الاثنان": br.div_rsi & br.div_macd}
     rows = []
-    for vname in ("V2 هدف+2 وعائد>=1.5", "V4 أسبوعي إيجابي فقط +2 وعائد>=1.5"):
+    for vname in ("V4 أسبوعي إيجابي فقط +2 وعائد>=1.5", "V5 أسبوعي سلبي فقط بسقفه وعائد>=1.5",
+                  "V7 أسبوعي سلبي فقط +2 وعائد>=1.5"):
         bv = br[br.variant == vname]
         for gname, gm in groups.items():
             g = bv[gm.loc[bv.index]]
