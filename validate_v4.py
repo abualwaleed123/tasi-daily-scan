@@ -20,6 +20,7 @@ def levels_v4(bars, body_min=0.55, size_min=0.0, rep=True, reanchor=True):
     nan = np.nan
     cols = {k: np.full(n, nan) for k in ("level", "stop_cur", "neg_low", "neg_range")}
     pos = np.zeros(n, bool)
+    flip = np.zeros(n, bool)
     p = False
     gl = nan; gh = nan
     lv = rg = alow = nan; tlv = trg = nan; stp = nan; bk_h = bk_l = nan; armed = False
@@ -44,13 +45,13 @@ def levels_v4(bars, body_min=0.55, size_min=0.0, rep=True, reanchor=True):
                 if np.isnan(lv) or c[k] < alow or rep:
                     lv, rg, alow = h[k], rng[k], l[k]
             elif not np.isnan(lv) and c[k] > lv:
-                p = True
+                p = True; flip[k] = True
                 stp = gl if not np.isnan(gl) else l[k]
                 tlv, trg = lv, rg; armed = False
-        if green[k]:
+        if p and green[k]:
             bk_h, bk_l = h[k], l[k]
-        elif not np.isnan(bk_h) is False:
-            pass
+        if flip[k]:
+            bk_h, bk_l = (gh, gl) if not np.isnan(gl) else (h[k], l[k])
         cols["level"][k] = tlv if p else lv
         cols["stop_cur"][k] = stp
         cols["neg_low"][k] = bk_l
@@ -101,6 +102,15 @@ def main():
             m = sum(1 for v in it if v[2]); row[k] = f"{m}/{len(it)}"; tot += m
         row["total"] = tot; rows.append(row)
     print(pd.DataFrame(rows).to_string(index=False))
+    print("\n=== لقطات TDP 0.55 الأسبوعية (9 ديسمبر) ===")
+    exp = {"1150": (21.89, 24.86, 1.14), "1304": (33.20, 34.50, 5.60), "2020": (115.00, 123.90, 7.60)}
+    for t, (lvx, nl, nr) in exp.items():
+        if t not in data: print(t, "لا بيانات"); continue
+        for live in (True, False):
+            b = V.bars_for(data[t], "W", "2026-12-09", live)
+            r = levels_v4(b, 0.55, 0.0, True, True).iloc[-1]
+            print(t, "live" if live else "complete", "pos", bool(r.pos), "level", round(r.level, 2), "negL", round(r.neg_low, 2), "negR", round(r.neg_range, 2),
+                  "| المتوقع", lvx, nl, nr)
     a = store["v2k_1%"]; b = store["v4 size=0.0 rep=1 reanchor=1"]
     print("\n=== فروق v2k_1% مقابل v4 الكامل ===")
     f = lambda x: None if x is None else round(x, 2)
