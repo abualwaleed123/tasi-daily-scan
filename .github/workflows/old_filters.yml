@@ -1,0 +1,20 @@
+name: شروط المستويات على الاستراتيجية القديمة
+on: workflow_dispatch
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python backtest_old_filters.py --out old_filters_trades.csv | tee old_filters_report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: old_filters
+          path: |
+            old_filters_trades.csv
+            old_filters_report.txt
