@@ -520,6 +520,7 @@ EMOJI = {"strong": "🟢", "mid": "🟠", "weak": "🔴"}
 BASE_STRAT = "اختراق 20 يوم + حجم (الأساس)"
 EXTRA_STRATS = ("اختراق 55 يوم (اتجاه طويل)", "تصحيح داخل اتجاه صاعد")
 TPB_STRAT = "اختراق المستويات (القوة الرقمية)"
+HIDDEN_STRATS = ("اختراق 55 يوم (اتجاه طويل)",)  # مخفية من التقرير، تُسجَّل في السجل الحي فقط
 
 
 # ----------------------------------------------------------------------------
@@ -812,8 +813,8 @@ def build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_ht
 {table(["القوة","الرمز","الشركة","الحالة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","حجم×المتوسط","المقاومة","عائد/مخاطرة للمقاومة","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)","انضغاط بولينجر قبلها (معلومة فقط)"], sig_rows, sig_cls)}
 <h2>قريبة من الاختراق (أوامر شرطية)</h2>
 {table(["القوة","الرمز","الشركة","الإغلاق","المسافة","سعر التفعيل","سعر أقصى","الوقف","الكمية","المخاطرة ر.س","حجم مطلوب للتأكيد","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)"], near_rows, near_cls)}
-<h2>استراتيجيات إضافية قيد الاختبار الحي (اختراق 55 يومًا، وتصحيح داخل اتجاه صاعد)</h2>
-<p class='muted'>أفضل أداءً في الاختبار التاريخي حين يكون السوق فوق SMA50، لكنها لم تُختبر حيًا بعد. حجمها صغير حتى تثبت نفسها.</p>
+<h2>استراتيجيات إضافية قيد الاختبار الحي (تصحيح داخل اتجاه صاعد)</h2>
+<p class='muted'>أفضل أداءً في الاختبار التاريخي حين يكون السوق فوق SMA50، لكنها لم تُختبر حيًا بعد. حجمها صغير حتى تثبت نفسها. اختراق 55 يومًا مخفي من القائمة ويُسجَّل في السجل الحي فقط (معامل ربحه 0.30 في 2025–2026).</p>
 {table(["الاستراتيجية","الرمز","الشركة","الإغلاق","سعر أقصى للدخول","الوقف","المخاطرة/سهم","الكمية","المخاطرة ر.س","الحجم","الخروج","المالية (معلومة فقط)","القوة الثلاثية: العودة والأهداف (معلومة فقط)"], sig2_rows)}"""
     if gate:
         lists_html = ('<div class="banner bad big">🚫 لا تداول اليوم: المؤشر العام تحت SMA50. حسب الاختبار التاريخي هذا النوع من الأسواق تخسر فيه استراتيجيات الاتجاه أو تتعادل.</div>'
@@ -973,17 +974,20 @@ def main(argv=None):
     signals2.sort(key=lambda x: (x["strategy"], x["risk_pct"]))
     tpb.sort(key=lambda x: -x["rr"])
     tpb = tpb[:cfg.top]
-    signals, near, signals2 = signals[:cfg.top], near[:cfg.top], signals2[:cfg.top * 2]
+    # الاستراتيجيات المخفية من التقرير تبقى مسجّلة بصمت في السجل الحي للتقييم
+    signals2_all = signals2
+    signals2 = [x for x in signals2_all if x["strategy"] not in HIDDEN_STRATS][:cfg.top * 2]
+    signals, near = signals[:cfg.top], near[:cfg.top]
 
     if not cfg.csv_dir and not cfg.no_tv:
-        fund = fetch_tv_fundamentals([x["sym"] for x in signals + near + signals2 + tpb])
-        for x in signals + near + signals2 + tpb:
+        fund = fetch_tv_fundamentals([x["sym"] for x in signals + near + signals2_all + tpb])
+        for x in signals + near + signals2_all + tpb:
             x["fund"] = fund.get(x["sym"])
-    for x in signals + near + signals2 + tpb:
+    for x in signals + near + signals2_all + tpb:
         x["tp"] = tp_info(data[x["sym"]])
     log_html = ""
     if cfg.log:
-        log_df = update_signal_log(cfg.log, signals + signals2 + tpb, data, date)
+        log_df = update_signal_log(cfg.log, signals + signals2_all + tpb, data, date)
         log_html = log_summary_html(log_df)
     text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signals2, tpb)
     page = build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html, signals2, tpb)
