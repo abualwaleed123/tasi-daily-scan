@@ -26,7 +26,10 @@ def main():
         print(t, d.index[-1].date(), len(d))
     models = {"v2": lambda b: TP.levels_v2(b, 0.5, 0.01, keep_lv=True),
               "v3 0.55": lambda b: levels_v3(b, 0.55, 0.01, "last", ge=True)}
-    for (t, tf, val) in CASES:
+    d1120 = data["1120"].loc["2026-10-12":"2026-11-05", ["open", "high", "low", "close"]]
+    print("BARS1120"); print(d1120.round(2).to_string())
+    CASES_ = [c for c in CASES if c[0] != "^TASI"]
+    for (t, tf, val) in CASES_[:0]:
         if t not in data:
             print(t, "لا بيانات"); continue
         for asof in ASOFS:
