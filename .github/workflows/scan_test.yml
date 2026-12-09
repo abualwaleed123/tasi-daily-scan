@@ -11,10 +11,11 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python tasi_scanner.py --public --out site_test 2>err.txt | tee scan_out.txt; tail -20 err.txt
+      - run: python tasi_scanner.py --public --out site_test --log data/test_log.csv 2>err.txt | tee scan_out.txt; tail -20 err.txt
       - uses: actions/upload-artifact@v4
         with:
           name: scan_test
           path: |
             scan_out.txt
             site_test/index.html
+            data/test_log.csv

@@ -448,7 +448,8 @@ def analyze(sym, name_arg, raw, cfg):
                     kind="tpbreak", sym=sym, name=name, close=close, stop=stop_t,
                     target=round_down(es["target"]), rr=es["rr"], e_max=emax,
                     risk_pct=(close - stop_t) / close * 100, qty=qty, risk_sar=risk_sar,
-                    level=es["level"]))
+                    level=es["level"], strategy=TPB_STRAT, status="جديدة اليوم", score=None, grade="-",
+                    entry_cap=round_up(close * (1 + cfg.slip))))
     except Exception as ex:  # noqa
         print(f"  تعذر حساب اختراق المستويات لـ {sym}: {ex}", file=sys.stderr)
     # ---- 3) استراتيجيات إضافية قيد الاختبار الحي (تُعرض كفرص فقط إذا كان السوق فوق SMA50) ----
@@ -518,6 +519,7 @@ def score_near(s, mkt):
 EMOJI = {"strong": "🟢", "mid": "🟠", "weak": "🔴"}
 BASE_STRAT = "اختراق 20 يوم + حجم (الأساس)"
 EXTRA_STRATS = ("اختراق 55 يوم (اتجاه طويل)", "تصحيح داخل اتجاه صاعد")
+TPB_STRAT = "اختراق المستويات (القوة الرقمية)"
 
 
 # ----------------------------------------------------------------------------
@@ -974,14 +976,14 @@ def main(argv=None):
     signals, near, signals2 = signals[:cfg.top], near[:cfg.top], signals2[:cfg.top * 2]
 
     if not cfg.csv_dir and not cfg.no_tv:
-        fund = fetch_tv_fundamentals([x["sym"] for x in signals + near + signals2])
-        for x in signals + near + signals2:
+        fund = fetch_tv_fundamentals([x["sym"] for x in signals + near + signals2 + tpb])
+        for x in signals + near + signals2 + tpb:
             x["fund"] = fund.get(x["sym"])
-    for x in signals + near + signals2:
+    for x in signals + near + signals2 + tpb:
         x["tp"] = tp_info(data[x["sym"]])
     log_html = ""
     if cfg.log:
-        log_df = update_signal_log(cfg.log, signals + signals2, data, date)
+        log_df = update_signal_log(cfg.log, signals + signals2 + tpb, data, date)
         log_html = log_summary_html(log_df)
     text = build_text(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, signals2, tpb)
     page = build_html(date, mkt, pos_rows, signals, near, cfg, slots, risk_left, log_html, signals2, tpb)
