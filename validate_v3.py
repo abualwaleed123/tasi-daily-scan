@@ -9,14 +9,15 @@ import triple_power as TP
 import validate_v2 as V
 
 
-def levels_v3(bars, body_min=0.5, size_min=0.01, mode="last"):
+def levels_v3(bars, body_min=0.5, size_min=0.01, mode="last", red_exit=False, ge=False):
     o, h, l, c = bars.open.values, bars.high.values, bars.low.values, bars.close.values
     n = len(bars); rng = h - l
     with np.errstate(divide="ignore", invalid="ignore"):
         body = np.where(rng > 0, (o - c) / rng, 0.0)
         gbody = np.where(rng > 0, (c - o) / rng, 0.0)
     approved = (c < o) & (rng > 0) & (body > body_min) & (rng >= size_min * c)
-    green = (c > o) & (gbody > body_min)
+    green = (c > o) & ((gbody >= body_min) if ge else (gbody > body_min))
+    redbody = (c < o) & ((body >= body_min) if ge else (body > body_min))
     gl = np.full(n, np.nan); cur = np.nan
     for k in range(n):
         if green[k]: cur = l[k]
@@ -28,7 +29,7 @@ def levels_v3(bars, body_min=0.5, size_min=0.01, mode="last"):
     lv = rg = alow = nan; t_lv = t_rg = t_low = nan; stp = nan; bk_h = bk_l = nan; armed = False
     for k in range(n):
         if p:
-            if c[k] < stp:
+            if c[k] < stp and (redbody[k] or not red_exit):
                 p = False; stp = nan; armed = False
                 if approved[k]: lv, rg, alow = h[k], rng[k], l[k]
             else:
@@ -85,7 +86,10 @@ def main():
         data.update(T.fetch_yahoo([t], period="5y"))
     models = {"v2": lambda b: TP.levels_v2(b, 0.5, 0.01, keep_lv=True),
               "v3 آخر خضراء": lambda b: levels_v3(b, 0.5, 0.01, "last"),
-              "v3 متصاعد": lambda b: levels_v3(b, 0.5, 0.01, "ratchet")}
+              "v3 متصاعد": lambda b: levels_v3(b, 0.5, 0.01, "ratchet"),
+              "v3 جسم>=0.55": lambda b: levels_v3(b, 0.55, 0.01, "last", ge=True),
+              "v3 + خروج بشمعة حمراء ذات جسم": lambda b: levels_v3(b, 0.5, 0.01, "last", red_exit=True),
+              "v3 0.55 + خروج بحمراء": lambda b: levels_v3(b, 0.55, 0.01, "last", red_exit=True, ge=True)}
     store = {}; rows = []
     for name, fn in models.items():
         r = evaluate(data, fn); store[name] = r
@@ -95,7 +99,7 @@ def main():
             m = sum(1 for v in it if v[2]); row[k] = f"{m}/{len(it)}"; tot += m
         row["total"] = tot; rows.append(row)
     print(pd.DataFrame(rows).to_string(index=False))
-    for name in ("v3 آخر خضراء", "v3 متصاعد"):
+    for name in ("v3 + خروج بشمعة حمراء ذات جسم", "v3 0.55 + خروج بحمراء"):
         print(f"\n=== فروق {name} عن v2 ===")
         for k in store["v2"]:
             a, b = store["v2"][k], store[name][k]
