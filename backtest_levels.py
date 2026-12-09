@@ -66,6 +66,29 @@ def signals(d, res_d, w_pos, w_lv, min_turn):
     return out
 
 
+def div_flags(i, low, rsi, macd):
+    """دايفرجنس صاعد عند اليوم i بلا استشراف (القاع يُعتمد بعد 3 شمعات):
+    آخر قاعين سعريين: الثاني خلال آخر 25 يومًا والأول قبله بـ5-60 شمعة؛
+    السعر في الثاني <= الأول +0.5%، و RSI الثاني >= الأول + 3 نقاط، و MACD(19,39) الثاني أعلى من الأول."""
+    def pivot(j):
+        return low[j] == np.min(low[j - 3:j + 4])
+    j2 = None
+    for j in range(i - 3, max(i - 26, 4), -1):
+        if pivot(j):
+            j2 = j
+            break
+    if j2 is None:
+        return False, False
+    j1 = None
+    for j in range(j2 - 5, max(j2 - 61, 4), -1):
+        if pivot(j):
+            j1 = j
+            break
+    if j1 is None or low[j2] > low[j1] * 1.005:
+        return False, False
+    return bool(rsi[j2] >= rsi[j1] + 3), bool(macd[j2] > macd[j1])
+
+
 def run_symbol(sym, df, cfg):
     bars = df[["open", "high", "low", "close"]]
     res_d = TP.levels_v2(bars, BODY, SIZE, keep_lv=True)
@@ -73,6 +96,8 @@ def run_symbol(sym, df, cfg):
     res_w = TP.levels_v2(wb[["open", "high", "low", "close"]], BODY, SIZE, keep_lv=True)
     w_pos = res_w["pos"].reindex(df.index, method="ffill").fillna(False).astype(bool).values
     w_lv = res_w["level"].reindex(df.index, method="ffill").values
+    rsi_arr = B.rsi(df.close, 14).values
+    macd_arr = (df.close.ewm(span=19, adjust=False).mean() - df.close.ewm(span=39, adjust=False).mean()).values
     d = df.copy()
     d["turn"] = (d.close * d.volume).rolling(20).mean()
     sigs = signals(d, res_d, w_pos, w_lv, cfg.min_turnover)
@@ -124,8 +149,9 @@ def run_symbol(sym, df, cfg):
             if ex is None:
                 break
             r = (ex * (1 - COST) - entry * (1 + COST)) / risk
+            dv_r, dv_m = div_flags(i, l, rsi_arr, macd_arr)
             trades.append(dict(variant=vname, kind=kind, sym=sym, date=idx[i], r=r, rr=rr,
-                               wpos=bool(w_pos[i]), bars=jx - i))
+                               wpos=bool(w_pos[i]), bars=jx - i, div_rsi=dv_r, div_macd=dv_m))
             free = jx + 1
     return trades
 
@@ -169,6 +195,20 @@ def main(argv=None):
     rep = report(tr)
     pd.set_option("display.width", 200)
     print(rep.to_string(index=False))
+    print("\n=== الدايفرجنس (اختراق فقط) ===")
+    br = tr[tr.kind == "اختراق"].copy()
+    br["year"] = pd.to_datetime(br.date).dt.year
+    groups = {"بلا دايفرجنس": ~(br.div_rsi | br.div_macd), "RSI": br.div_rsi, "MACD": br.div_macd,
+              "أي منهما": br.div_rsi | br.div_macd, "الاثنان": br.div_rsi & br.div_macd}
+    rows = []
+    for vname in ("V2 هدف+2 وعائد>=1.5", "V4 أسبوعي إيجابي فقط +2 وعائد>=1.5"):
+        bv = br[br.variant == vname]
+        for gname, gm in groups.items():
+            g = bv[gm.loc[bv.index]]
+            for scope, gg in (("الكل", g), ("قبل 2023", g[g.year < 2023]), ("2023+", g[g.year >= 2023]),
+                              ("2025-2026", g[g.year >= 2025])):
+                rows.append(dict(variant=vname, div=gname, scope=scope, **B.stats(gg.r)))
+    print(pd.DataFrame(rows).to_string(index=False))
     print("\nPF حسب السنة (الكل)")
     tr["year"] = pd.to_datetime(tr.date).dt.year
     yr = {}
