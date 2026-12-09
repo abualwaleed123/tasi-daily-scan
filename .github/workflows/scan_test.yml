@@ -12,6 +12,9 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python tasi_scanner.py --public --out site_test --log data/test_log.csv 2>err.txt | tee scan_out.txt; tail -20 err.txt
+      - run: |
+          echo ===LOG===; tail -n 5 data/test_log.csv | cut -c1-260
+          grep -o 'اختراق المستويات (القوة[^<]*</td><td>[0-9]*' site_test/index.html || echo 'لا صف ملخص'
       - uses: actions/upload-artifact@v4
         with:
           name: scan_test
