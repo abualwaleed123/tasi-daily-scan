@@ -14,7 +14,14 @@ ASOFS = ["2026-10-28", "2026-10-29", "2026-10-30", "2026-11-01"]
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    data = T.fetch_yahoo(["1120", "^TASI"], period="5y")
+    data = T.fetch_yahoo(["1120"], period="5y")
+    import yfinance as yf
+    ix = yf.download("^TASI.SR", period="5y", interval="1d", auto_adjust=False, progress=False)
+    if isinstance(ix.columns, pd.MultiIndex):
+        ix.columns = ix.columns.get_level_values(0)
+    ix = T._clean(ix)
+    if len(ix) > 0:
+        data["^TASI"] = ix
     for t, d in data.items():
         print(t, d.index[-1].date(), len(d))
     models = {"v2": lambda b: TP.levels_v2(b, 0.5, 0.01, keep_lv=True),
