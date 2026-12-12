@@ -112,3 +112,7 @@ def main(argv=None):
         rows.append(row)
     pd.set_option("display.width", 300); pd.set_option("display.max_colwidth", 60)
     print(pd.DataFrame(rows).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
