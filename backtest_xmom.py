@@ -55,7 +55,8 @@ def main():
             w_prev = w
         return pd.Series(out), pd.Series(bench)
     cfgs = [(L, s, N, f) for L in (3, 6, 9, 12) for s in (0, 1) for N in (10, 20) for f in (False, True)]
-    for cost, label in ((0.0015, "تكلفة 0.15% لكل جهة"), (0.0008, "تكلفة 0.08% لكل جهة")):
+    if len(sys.argv) > 1: cfgs = [(L, 1, N, False) for L in (6, 9) for N in (4, 5, 6, 8, 10)]
+    for cost, label in ((0.0015, "تكلفة 0.15% لكل جهة"),):
         print("\n===", label, "===")
         for (L, s, N, f) in cfgs:
             r, b = run(L, s, N, cost, f)
