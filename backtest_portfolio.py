@@ -65,7 +65,7 @@ def candidates(sym, df, mkt, msma):
     return out
 
 
-def simulate(cands, closes, dates, start):
+def simulate(cands, closes, dates, start, rng=None):
     """closes: dict sym -> Series مُعاد فهرستها على كل التواريخ (ffill)."""
     cands = [x for x in cands if x["entry_date"] >= start]
     by_entry = {}
@@ -86,6 +86,8 @@ def simulate(cands, closes, dates, start):
     for d in dates:
         do_exits(d)
         cand = sorted(by_entry.get(d, []), key=lambda x: -x["turn"])
+        if rng is not None:
+            cand = list(cand); rng.shuffle(cand)
         for x in cand:
             if len(hold) >= MAX_POS: break
             if any(p["x"]["sym"] == x["sym"] for p in hold): continue
@@ -146,6 +148,20 @@ def main():
         for pname, start in periods.items():
             eq, tr, expo = simulate(cands, closes, dates, start)
             summarize(pname, eq, tr, expo)
+    print("\n===== اختيار عشوائي بين المرشحين المتزاحمين (30 تكرارًا) بدل ترتيب السيولة =====")
+    for vname, cands in variants.items():
+        for pname, start in periods.items():
+            res = []
+            for seed in range(30):
+                eq, tr, expo = simulate(cands, closes, dates, start, np.random.default_rng(seed))
+                if len(eq) < 30 or len(tr) == 0: continue
+                yrs = (eq.index[-1] - eq.index[0]).days / 365.25
+                fin = eq.iloc[-1]
+                res.append(((fin / START_EQ) ** (1 / yrs) - 1 if fin > 0 else -1, (eq / eq.cummax() - 1).min(), tr.r.mean(), len(tr)))
+            if not res: continue
+            a = np.array(res)
+            q = lambda col, p: np.percentile(a[:, col], p)
+            print(f"  {vname} | {pname}: سنويًا وسيط {q(0,50)*100:+.1f}% (من {q(0,10)*100:+.1f}% إلى {q(0,90)*100:+.1f}%) | أقصى تراجع وسيط {q(1,50)*100:.1f}% (أسوأ {q(1,10)*100:.1f}%) | متوسط R وسيط {q(2,50):+.2f} | صفقات وسيط {q(3,50):.0f}")
     print("\nتنبيه: التراجع محسوب على إغلاق يومي (بلا انزلاق)، وبيانات ياهو، وتحيز البقاء؛ وهذه محاكاة لا وعد.")
 
 
